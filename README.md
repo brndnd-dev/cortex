@@ -45,6 +45,18 @@ Fits BM25, TF-IDF, and dense retrieval (`all-MiniLM-L6-v2`, downloaded and cache
 reciprocal rank fusion, and reports NDCG@10, P@5, R@100, and MRR@10. Results are written to
 `experiments/results/scifact/<run_id>/` (`metrics.json`, `config.json`, `per_query_results.csv`, `summary.md`).
 
+## Phase 3: Supervised reranking
+
+```powershell
+python -m cortex.evaluation.rerank_experiment
+```
+
+Builds 17 features for each query's top-100 RRF candidates, selects Logistic Regression and
+HistGradientBoosting hyperparameters by 5-fold query-grouped cross-validation on the training split (NDCG@10),
+refits the selected models, and evaluates them once on the official test split. It reports overall metrics,
+paired significance tests against RRF, a seen/unseen breakdown, and feature importance. Results go to
+`experiments/results/scifact/<run_id>/`; trained models go to `models/scifact/<run_id>/`. About 1–2 minutes on CPU.
+
 ## Tests
 
 ```powershell
@@ -60,4 +72,4 @@ Real-data tests in `tests/evaluation/` are skipped until the dataset has been pr
 | 0 | Project foundation | Complete |
 | 1 | SciFact ingestion and validation | Complete |
 | 2 | BM25, TF-IDF, dense retrieval, RRF | Complete |
-| 3 | Supervised reranking and evaluation | Planned |
+| 3 | Supervised reranking and evaluation | Complete |

@@ -113,3 +113,58 @@ A running record of decisions, AI tool usage, and issues found during developmen
 - **Next:** Phase 3 (feature generation, LR and HistGradientBoosting rerankers, grouped CV).
 
 - **Follow-up (2026-11-30):** the rerun recorded the model revision (`1110a243...4d41`) and reproduced every test metric exactly. It also showed dense latency jumping from 0.4 to 40 ms/query. Cause: after an embedding-cache hit, the model now loads during the first timed query batch instead of during setup. Fixed by running one untimed warm-up query per retriever during setup, so loading time is reported as setup time, not per-query latency.
+
+---
+
+### 2026-11-30 — Phase 3: Supervised reranking
+
+- **Phase:** 3 (ML ranking and evaluation)
+- **What:** Added `ml/features.py` (17 features for each top-100 RRF candidate), `ml/training.py` (sampling, grids, query-grouped CV, refitting), `ml/registry.py` (saving models with metadata), `evaluation/significance.py` (paired bootstrap CI and Wilcoxon test), and `python -m cortex.evaluation.rerank_experiment`. 12 new tests; 69 pass in Claude's sandbox.
+- **Tool(s):** Claude wrote the code and tests; tests, mypy, and a full dry run on the real data ran in Claude's sandbox.
+- **Decisions:**
+  - Features: retriever scores, log ranks, per-query max-normalized and z-scored values, RRF score and log rank, term overlap, query length, log document length. No document IDs or label-derived priors.
+  - Cross-validation splits the training queries into 5 shuffled folds, so no query is on both sides. Each model is fit on sampled rows and judged by reranking all 100 candidates of the held-out queries, using NDCG@10. The test split is used once, after model selection.
+  - Ties in model scores keep the RRF order. `class_weight="balanced"` (about 1 positive per 20 rows).
+  - Reported against RRF: mean difference with a 95% paired bootstrap CI, Wilcoxon signed-rank p-value, and win/tie/loss counts. Results are also split into seen and unseen test queries.
+  - Feature importance: permutation importance (average precision) on training rows for both models, plus standardized LR coefficients.
+- **Dry run on real data:** the full pipeline ran on the real SciFact data in the sandbox in about 67 s, with a deliberately weak stand-in for the dense model (the real model can't be downloaded there). Its numbers are not results, but the run showed something useful: RRF fell to 0.50 because of the weak retriever, while both rerankers recovered to about BM25's level (LR 0.665, HGB 0.688). They learned to rely on BM25's per-query z-score and ignore the bad component, which RRF's equal weighting can't do.
+- **Issues caught / corrections:** a feature test assumed the wrong candidate order for a query where two documents tied on BM25; hand-tracing the RRF ranks showed the code was right and the expectation wrong. mypy caught missing type annotations and a numpy-index typing issue.
+- **Next:** Run the experiment locally with the real MiniLM model and record the H2 result.
+
+---
+
+### 2026-11-30 — Phase 3: Real results (H2)
+
+- **Run:** `20261130-003056_phase3_reranking`, run locally (107 s).
+
+| Test (300 queries) | NDCG@10 | P@5 | MRR@10 |
+|---|---:|---:|---:|
+| BM25 | 0.6701 | 0.1580 | 0.6386 |
+| Dense | 0.6451 | 0.1640 | 0.6047 |
+| RRF | 0.6835 | 0.1633 | 0.6478 |
+| RRF + LR (C=1.0) | 0.7163 | 0.1733 | 0.6804 |
+| RRF + HGB (lr=0.1, unlimited depth, 100 iter) | **0.7314** | **0.1747** | **0.6944** |
+
+- **H2 supported overall.** Compared with RRF on NDCG@10:
+  - HGB: +0.048 (95% bootstrap CI [+0.028, +0.069], Wilcoxon p = 8e-6; 64 queries better, 24 worse).
+  - LR: +0.033 (CI [+0.015, +0.051], p = 5e-4).
+  - The CV estimates on the training split (HGB 0.734, LR 0.723, RRF 0.688 on the same folds) closely match the test results, so model selection did not overfit.
+  - About 70% of test queries are ties: the reranker leaves the first relevant document where RRF put it.
+- **Important caveat (seen vs. unseen):**
+
+| NDCG@10 vs. RRF | Seen (193) | Unseen (107) |
+|---|---|---|
+| RRF + LR | +0.041, CI [+0.019, +0.063], p = 0.0004 | +0.019, CI [−0.013, +0.052], p = 0.27 |
+| RRF + HGB | +0.064, CI [+0.041, +0.090], p < 0.001 | +0.019, CI [−0.015, +0.058], p = 0.46 |
+
+  The improvement is statistically reliable only for test queries whose relevant documents were also relevant in training. On unseen queries the gain is positive but small and not significant. Possible explanations, which this run cannot separate:
+  1. Partial memorization of specific documents. `doc_log_length` is HGB's third most important feature and can act as a near-identifier for a document.
+  2. More headroom: RRF scores lower on seen queries (0.672 vs 0.705).
+  3. Less statistical power with only 107 unseen queries.
+
+  The cleanest test would be an ablation without document-level features (`doc_log_length`), or splitting training folds so that relevant documents don't cross folds.
+- **What the models learned:** the most important features are the per-query normalized BM25 and dense scores (`bm25_max_norm`, `dense_max_norm`, z-scores). Raw scores matter much less, which supports adding the per-query normalization in the spec revision.
+- **Changes made after the run:** the experiment now also reports the seen/unseen significance tests in `summary.md` / `metrics.json`. The candidate-recall note now says it pools relevant documents across queries (0.9558), unlike R@100, which is averaged per query (0.9517); both are correct.
+- **Next:** rerun to regenerate the summary with the subgroup tests (the metrics will be identical because the run is seeded), save the results snapshot, and commit Phase 3.
+
+- **Rerun (2026-11-30):** `20261130-005009_phase3_reranking` reproduced every test metric exactly (seeded pipeline) and added the seen/unseen significance rows. Snapshot saved to `docs/results/phase3_reranking.md`. **Phases 0–3 (academic scope) are complete.**

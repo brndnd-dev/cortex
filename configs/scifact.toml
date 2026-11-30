@@ -5,6 +5,7 @@
 raw_dir = "data/raw/scifact"
 processed_dir = "data/processed/scifact"
 results_dir = "experiments/results/scifact"
+models_dir = "models/scifact"
 
 [dataset]
 name = "scifact"

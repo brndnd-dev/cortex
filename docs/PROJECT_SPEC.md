@@ -1,11 +1,11 @@
 # Cortex — Project Specification
 
 **Project:** Cortex: Adaptive ML Context Engine  
-**Version:** 0.1.0  
-**Status:** Initial Specification  
-**Project Type:** Applied Machine Learning / NLP / AI Infrastructure  
+**Version:** 0.3.0  
+**Status:** Revised Specification (Phase 1 defined)  
+**Project Type:** Applied Machine Learning / Information Retrieval / NLP / AI Infrastructure  
 **Primary Language:** Python 3.12  
-**Deployment Target:** Local-first, Windows 10/11  
+**Deployment Target:** Local-first, initially Windows 10/11  
 **License:** MIT (proposed)
 
 ---
@@ -16,9 +16,9 @@
 
 Cortex is a locally deployable, machine learning-based context processing engine designed to improve information retrieval, relevance ranking, and context selection for large language models (LLMs) and AI agents.
 
-Rather than functioning as an independent conversational AI, Cortex provides specialized machine learning capabilities through a reusable service interface.
+Rather than functioning as an independent conversational AI, Cortex provides specialized machine learning capabilities through reusable software interfaces.
 
-The system will accept queries, retrieve potentially relevant information from locally stored knowledge sources, rank retrieved information using machine learning, and construct optimized context packages for downstream AI systems.
+The system will retrieve relevant information from locally stored knowledge sources, rank candidate information using machine learning, and eventually construct optimized context packages for downstream AI applications.
 
 ### 1.2 Problem Statement
 
@@ -36,344 +36,619 @@ Common challenges include:
 
 Existing retrieval-augmented generation (RAG) systems address some of these problems but often rely on relatively simple retrieval and ranking strategies.
 
-Cortex will investigate whether specialized machine learning models can improve retrieval relevance and context efficiency while operating entirely locally.
+Cortex will investigate whether specialized machine learning models can improve retrieval relevance and context efficiency while operating locally.
 
 ### 1.3 Proposed Solution
 
 Develop a modular machine learning system incorporating:
 
 1. Document ingestion and preprocessing.
-2. Semantic and lexical information retrieval.
-3. Supervised machine learning-based relevance ranking.
-4. Context selection and optimization.
-5. Privacy-aware information management.
-6. Standardized interfaces for external AI applications.
+2. Lexical and semantic information retrieval.
+3. Hybrid retrieval using reciprocal rank fusion.
+4. Supervised machine learning-based relevance ranking.
+5. Context selection and optimization.
+6. Privacy-aware information management.
+7. Standardized interfaces for external AI applications.
 
-The system will initially prioritize retrieval and ranking performance, with adaptive personalization and agent integration introduced in subsequent development phases.
+The initial academic implementation will prioritize information retrieval and supervised ranking. Context optimization, adaptive personalization, and agent integration will follow as separate development phases.
 
 ---
 
 ## 2. Project Objectives
 
-### 2.1 Primary Objectives
+### 2.1 Academic Objectives
 
-**O1 – Semantic Information Retrieval**
+**AO1 – Information Retrieval**
 
-Develop a system capable of retrieving relevant information using semantic embeddings and traditional information retrieval techniques.
+Implement and compare traditional lexical retrieval and semantic embedding-based retrieval.
 
-**O2 – Machine Learning-Based Ranking**
+**AO2 – Hybrid Retrieval**
 
-Develop and evaluate supervised machine learning models that improve the relevance ordering of retrieved information.
+Implement reciprocal rank fusion to combine results from multiple retrieval approaches.
 
-**O3 – Context Optimization**
+**AO3 – Machine Learning-Based Ranking**
 
-Develop a context construction system that selects relevant information while respecting configurable token budgets.
+Train and evaluate supervised ranking models using labeled query-document relevance data.
 
-**O4 – Local Deployment**
+**AO4 – Experimental Evaluation**
 
-Ensure core functionality operates locally without requiring external LLM services or cloud-based data storage.
+Measure retrieval and ranking performance using established information retrieval metrics and a reproducible evaluation pipeline.
 
-**O5 – Extensibility**
+**AO5 – Local Execution**
 
-Establish a modular architecture supporting future REST API, MCP, and other integration interfaces.
+Demonstrate that the retrieval and ranking pipeline can operate without external inference services.
 
-### 2.2 Secondary Objectives
+### 2.2 Long-Term Software Objectives
 
-- Implement feedback-based retrieval improvements.
-- Develop user preference modeling.
-- Support isolated context scopes.
-- Introduce persistent memory management.
-- Support multiple embedding and ranking models.
-- Provide performance monitoring and evaluation tools.
+- Context construction and token-budget optimization.
+- Feedback-based retrieval improvements.
+- User preference modeling.
+- Persistent memory management.
+- Context scope isolation.
+- REST API and MCP integration.
+- Multiple embedding and ranking model support.
 
 ---
 
-## 3. Project Scope
+## 3. Development Tracks and Scope
 
-### 3.1 Minimum Viable Product
+Cortex has two distinct development tracks.
 
-The initial implementation will include:
+### 3.1 Track A: Academic Research Prototype
+
+**Primary deliverable:** A reproducible machine learning experiment demonstrating the effectiveness and limitations of supervised relevance ranking.
+
+The academic implementation includes:
 
 | ID | Feature | Priority |
 |---|---|---|
-| F001 | Document ingestion | High |
-| F002 | Document preprocessing | High |
-| F003 | Local document storage | High |
-| F004 | TF-IDF retrieval | High |
-| F005 | BM25 retrieval | High |
-| F006 | Semantic embedding generation | High |
-| F007 | Vector similarity retrieval | High |
-| F008 | Supervised relevance ranking | High |
-| F009 | Retrieval evaluation | High |
-| F010 | Context construction | High |
-| F011 | Configurable context scopes | High |
-| F012 | REST API | Medium |
+| A001 | BEIR SciFact dataset ingestion | Critical |
+| A002 | Document and query preprocessing | Critical |
+| A003 | BM25 retrieval | Critical |
+| A004 | TF-IDF retrieval | Critical |
+| A005 | Dense embedding retrieval | Critical |
+| A006 | Reciprocal rank fusion | High |
+| A007 | Labeled ranking dataset generation | Critical |
+| A008 | Logistic Regression ranking | Critical |
+| A009 | Histogram-based Gradient Boosting ranking | High |
+| A010 | Retrieval evaluation framework | Critical |
+| A011 | Reproducible experiment pipeline | Critical |
+| A012 | Results visualization and documentation | High |
 
-### 3.2 Future Capabilities
+### 3.2 Track B: Full Cortex Application
 
-The following capabilities are intentionally excluded from the initial MVP:
+The long-term application will expand the research prototype into reusable local AI infrastructure.
 
-- MCP server integration.
+Planned features:
+
+- General-purpose document ingestion.
+- Configurable document chunking.
+- Context construction and token-budget optimization.
+- REST API.
+- MCP server.
 - Adaptive user modeling.
-- Feedback-driven online learning.
-- Contextual bandit optimization.
-- Advanced knowledge graph functionality.
-- Automated memory lifecycle management.
-- Multi-user deployment.
-- Graphical dashboard.
+- Feedback-based learning.
+- Persistent memory management.
+- Privacy and context scope controls.
+- Local LLM integration.
+- Optional graphical dashboard.
 
-These features should be supported by the architecture where practical but will not delay the initial research implementation.
+Track B must not unnecessarily delay Track A.
 
-### 3.3 Out of Scope
+### 3.3 Out of Scope for the Academic Prototype
 
-Cortex is not intended to:
-
-- Replace an LLM.
-- Generate independent conversational responses.
-- Train or fine-tune large language models.
-- Require external cloud-based inference.
-- Automatically execute instructions found in retrieved documents.
-- Diagnose psychological or medical conditions.
+- Full conversational AI implementation.
+- Training or fine-tuning large language models.
+- User psychological or medical profiling.
+- Multi-user authentication.
+- Cloud-based inference.
+- Production-grade context management.
+- Full REST/MCP integration.
+- Automated online learning.
 
 ---
 
-## 4. Functional Requirements
+## 4. Dataset and Data Management
 
-### 4.1 Document Management
+### 4.1 Primary Dataset
 
-**FR-001:** The system shall support ingestion of TXT, Markdown, and CSV documents.
+**Dataset:** BEIR SciFact
 
-**FR-002:** The system shall extract and store document metadata.
+Source: https://github.com/beir-cellar/beir
 
-**FR-003:** The system shall support document updates and deletion.
+SciFact is a scientific information retrieval benchmark containing approximately:
 
-**FR-004:** The system shall associate documents with configurable context scopes.
+- 5,183 scientific abstracts.
+- Official training and test query splits.
+- 300 held-out test queries.
+- Relevance judgments (qrels) identifying relevant documents.
 
-**FR-005:** The system shall maintain source identifiers and document provenance.
+The official training and test splits will be used for supervised model development and independent evaluation.
 
-### 4.2 Information Retrieval
+Exact dataset counts will be recorded by the ingestion script rather than hardcoded.
 
-**FR-006:** The system shall support TF-IDF-based retrieval.
+The dataset will be downloaded and stored locally. Original dataset files will not be committed to the Git repository.
+
+### 4.2 Training and Evaluation Splits
+
+- Training: Official SciFact training queries and relevance judgments.
+- Validation: Grouped cross-validation within the training split.
+- Testing: Official SciFact test queries and relevance judgments.
+
+Test labels must not be used during training, feature selection, hyperparameter tuning, or model selection.
+
+Training and validation partitions must be separated by query ID, not individual query-document rows.
+
+### 4.3 Relevance Labels
+
+Each query-document pair will be associated with its dataset relevance judgment.
+
+For the initial ranking experiment:
+
+- Relevant documents with positive qrel scores are positive examples.
+- Retrieved documents without positive qrels are treated as presumed negatives.
+- Unjudged documents must not be represented as definitively known irrelevant documents in research reporting.
+
+### 4.4 Negative Sampling
+
+Candidate documents will be generated using the top 100 RRF results per query, where each retriever first scores the full corpus (Section 6.7).
+
+For each training query:
+
+- Retain all relevant documents found in the candidate set.
+- Sample up to 20 presumed negatives uniformly at random from the remaining candidates.
+- Use a fixed random seed for reproducibility.
+- Apply class weighting or sample weighting where appropriate.
+
+Negative sampling applies only to rows used for model fitting. Validation and test queries are always evaluated by reranking their complete top-100 candidate lists, never a subsample (Section 7.3).
+
+Queries without a retrieved positive candidate will not contribute positive training pairs. Their number and the resulting positive-candidate coverage must be reported.
+
+### 4.5 Text Preprocessing
+
+Preprocessing choices materially affect lexical retrieval results and shall be recorded in the experiment configuration.
+
+Initial settings:
+
+| Setting | Lexical retrieval (BM25, TF-IDF) | Dense retrieval |
+|---|---|---|
+| Document text | `title + " " + text` | `title + " " + text` |
+| Query text | Original query text | Original query text |
+| Lowercasing | Yes | No (handled by model tokenizer) |
+| Tokenization | Regular expression word tokens (`\b\w+\b`) | Model tokenizer |
+| Stopword removal | Yes (scikit-learn English stopword list) | No |
+| Stemming | No (configurable; may be evaluated later) | No |
+
+BM25 and TF-IDF shall share the same tokenizer so that differences between them reflect the scoring model rather than preprocessing.
+
+### 4.6 Known Dataset Characteristics
+
+Recorded from the Phase 1 run (see `data/processed/scifact/dataset_manifest.json`):
+
+- 5,183 documents; 809 training queries (919 qrels); 300 test queries (339 qrels).
+- All relevance labels are binary (relevance = 1); approximately 1.13 relevant documents per query.
+- SciFact claims frequently occur in near-paraphrase or negated pairs that share evidence documents. 181 of 283 relevant test documents are also relevant to at least one training query, and for 193 of 300 test queries all relevant documents appear in the training qrels.
+
+Consequences:
+
+- Ranking features must not include document identifiers or any per-document prior derived from training labels.
+- Phase 3 test results will be reported overall and separately for test queries whose relevant documents were or were not seen in the training qrels (Section 7.3).
+
+### 4.7 Future Custom Datasets
+
+A separate synthetic or manually curated dataset may eventually be used to demonstrate personalized retrieval.
+
+Personal conversations, private documents, and sensitive information will not be included in the public academic dataset.
+
+---
+
+## 5. Functional Requirements
+
+### 5.1 Dataset Ingestion
+
+**FR-001:** The system shall download or load the official SciFact corpus, queries, and relevance judgments.
+
+**FR-002:** The system shall preserve original document and query identifiers.
+
+**FR-003:** The system shall validate dataset integrity and document counts.
+
+**FR-004:** The system shall maintain separate training and test query collections.
+
+**FR-005:** The system shall store dataset metadata and provenance.
+
+**FR-006:** The system shall support future ingestion of TXT, Markdown, and CSV documents.
+
+For CSV ingestion, each row shall initially represent one document, with configurable identifier, title, and text columns.
+
+### 5.2 Information Retrieval
 
 **FR-007:** The system shall support BM25 retrieval.
 
-**FR-008:** The system shall support semantic retrieval using locally generated embeddings.
+**FR-008:** The system shall support TF-IDF retrieval.
 
-**FR-009:** The system shall return configurable numbers of candidate documents.
+**FR-009:** The system shall support dense semantic retrieval.
 
-**FR-010:** The system shall support filtering by metadata and context scope.
+**FR-010:** The system shall support reciprocal rank fusion.
 
-### 4.3 Machine Learning Ranking
+**FR-011:** Retrieval methods shall expose a shared interface.
 
-**FR-011:** The system shall support supervised relevance ranking.
+**FR-012:** Retrieval shall support configurable candidate counts.
 
-**FR-012:** The system shall support training and evaluation of multiple candidate algorithms.
+**FR-013:** Retrieval results shall preserve document identifiers, scores, and ranks.
 
-**FR-013:** The system shall support ranking features derived from query-document relationships and document metadata.
+### 5.3 Machine Learning Ranking
 
-**FR-014:** The system shall support saving and loading trained models.
+**FR-014:** The system shall generate labeled query-document training pairs.
 
-**FR-015:** The system shall provide relevance scores for ranked results.
+**FR-015:** The system shall support supervised relevance classification.
 
-### 4.4 Context Construction
+**FR-016:** The system shall implement Logistic Regression and histogram-based Gradient Boosting ranking approaches.
 
-**FR-016:** The system shall construct context packages from retrieved and ranked documents.
+**FR-017:** The system shall prevent query-level data leakage.
 
-**FR-017:** The system shall support configurable token budgets.
+**FR-018:** The system shall support reproducible model training.
 
-**FR-018:** The system shall minimize redundant information where practical.
+**FR-019:** The system shall save and load trained model artifacts.
 
-**FR-019:** The system shall preserve source attribution for included information.
+### 5.4 Evaluation
 
-### 4.5 API and Integration
+**FR-020:** The system shall calculate NDCG@10.
 
-**FR-020:** The system shall expose core functionality through a REST API.
+**FR-021:** The system shall calculate Precision@5.
 
-**FR-021:** API requests and responses shall use structured data formats.
+**FR-022:** The system shall calculate Recall@100.
 
-**FR-022:** Core ML functionality shall remain independent of the API implementation.
+**FR-023:** The system shall calculate MRR@10.
 
-### 4.6 Privacy and Data Management
+**FR-024:** The system shall evaluate lexical, dense, hybrid, and learned ranking approaches.
 
-**FR-023:** The system shall support logically isolated context scopes.
+**FR-025:** The system shall preserve experiment configurations and results.
 
-**FR-024:** Retrieval operations shall enforce scope permissions before returning results.
+**FR-026:** The system shall support reproducible execution of the complete benchmark.
 
-**FR-025:** Local data shall not be transmitted externally without explicit configuration and authorization.
+### 5.5 Long-Term Application Requirements
 
-**FR-026:** Users shall be able to inspect and delete stored information.
+**FR-027:** The system shall eventually support document updates and deletion.
 
----
+**FR-028:** The system shall rebuild affected retrieval indexes when underlying documents change.
 
-## 5. Non-Functional Requirements
+**FR-029:** The system shall support context construction with configurable token budgets.
 
-### 5.1 Performance
+**FR-030:** The system shall support context scope filtering enforced within the retrieval layer.
 
-- Retrieval should be sufficiently efficient for interactive local use.
-- The system should support incremental document ingestion.
-- Embedding generation should support batch processing.
-- CPU execution must remain supported.
-- GPU acceleration should be available when compatible hardware and software are present.
+**FR-031:** The system shall expose core functionality through interchangeable interfaces.
 
-### 5.2 Reliability
-
-- Database operations should preserve data integrity.
-- Invalid documents and queries should produce meaningful errors.
-- Model loading failures should not prevent unrelated functionality from operating.
-- Automated tests should cover core functionality.
-
-### 5.3 Maintainability
-
-- Components should have clearly defined responsibilities.
-- ML implementations should be replaceable without redesigning the application.
-- Public interfaces should use documented schemas.
-- Configuration should be separated from implementation logic.
-
-### 5.4 Security and Privacy
-
-- Local-first operation shall be the default.
-- Context scopes shall be enforced by application logic rather than relying on LLM instructions.
-- Retrieved content shall be treated as untrusted data.
-- Credentials and private datasets shall not be committed to version control.
-
-### 5.5 Portability
-
-The initial target environment is Windows 10/11 with Python 3.12.
-
-The architecture should avoid unnecessary dependencies on Windows-specific functionality to support future Linux deployment.
+**FR-032:** The system shall eventually support explicit retrieval feedback and adaptive ranking.
 
 ---
 
-## 6. Machine Learning Research Objectives
+## 6. Machine Learning Methodology
 
 ### 6.1 Primary Research Question
 
-Can a locally deployed, machine learning-based context selection system improve information retrieval relevance and context efficiency compared to conventional retrieval methods?
+Can a locally deployed, machine learning-based relevance ranking system improve information retrieval performance compared to conventional lexical, semantic, and hybrid retrieval methods?
 
 ### 6.2 Research Hypotheses
 
-**H1:** Semantic retrieval will outperform keyword-only retrieval on semantically phrased queries.
+**H1:** Dense semantic retrieval (`all-MiniLM-L6-v2`) will achieve a higher mean NDCG@10 than BM25 and TF-IDF on the official SciFact test queries.
 
-**H2:** A supervised ranking model will outperform raw semantic similarity for selecting relevant documents.
+**H2:** A supervised ranking model (Logistic Regression or histogram-based Gradient Boosting) that reranks the RRF top-100 candidates will achieve a higher mean NDCG@10 than the RRF ordering of the same candidates on the official SciFact test queries.
 
-**H3:** ML-based context selection will improve relevance under a fixed context budget.
+MRR@10 and Precision@5 will be reported as supporting evidence for both hypotheses.
 
-**H4:** Useful retrieval performance can be achieved without external inference services.
+Previously published BEIR results show strong lexical baselines on SciFact, with BM25 performing comparably to or better than small dense models. H1 is therefore a genuine test rather than an expected outcome, and published BM25 results serve as a sanity check for the local implementation.
 
-### 6.3 Candidate Algorithms
+These hypotheses are subject to experimental validation. Negative or inconclusive findings remain valid research outcomes.
 
-| Problem | Candidate Algorithms |
+### 6.3 Baseline Retrieval Approaches
+
+| Approach | Description |
 |---|---|
-| Lexical retrieval | TF-IDF, BM25 |
-| Semantic retrieval | Sentence Transformers |
-| Relevance classification | Logistic Regression |
-| Ranking | Random Forest, Gradient Boosting |
-| Advanced ranking | Pairwise Learning-to-Rank |
-| Context selection | Greedy optimization, Knapsack |
-| Future adaptation | Contextual Bandits |
+| BM25 | Probabilistic lexical retrieval |
+| TF-IDF | Statistical lexical retrieval |
+| Dense retrieval | Sentence embedding similarity |
+| RRF | Reciprocal rank fusion of the three retrieval methods |
 
-### 6.4 Evaluation Metrics
+RRF will use a configurable rank constant, initially set to 60.
 
-- Precision@K
-- Recall@K
-- Mean Reciprocal Rank
-- Normalized Discounted Cumulative Gain
-- Context token efficiency
-- Retrieval latency
-- Adaptation improvement
+### 6.4 Embedding Model
 
-Actual performance targets will be established after baseline experiments.
+Default model:
+
+`sentence-transformers/all-MiniLM-L6-v2`
+
+The model will be downloaded and cached locally.
+
+The model identifier and revision shall be recorded in experiment configuration.
+
+Embeddings will be normalized and compared using cosine similarity or equivalent dot-product calculations.
+
+Alternative embedding models may be evaluated later.
+
+### 6.5 Ranking Algorithms
+
+Initial supervised algorithms:
+
+1. Logistic Regression (`sklearn.linear_model.LogisticRegression`).
+2. Histogram-based Gradient Boosting (`sklearn.ensemble.HistGradientBoostingClassifier`).
+
+Both models use a small hyperparameter grid (approximately 2–3 values per parameter) selected by grouped cross-validation (Section 7.3).
+
+Optional advanced comparison:
+
+`cross-encoder/ms-marco-MiniLM-L-6-v2`
+
+The cross-encoder is an optional stretch goal and is not required for academic completion.
+
+### 6.6 Ranking Features
+
+Each query-document candidate pair may include:
+
+| Feature | Description |
+|---|---|
+| BM25 score | Lexical retrieval score |
+| TF-IDF score | Vector-space similarity |
+| Dense score | Embedding cosine similarity |
+| BM25 rank | Position in BM25 results |
+| TF-IDF rank | Position in TF-IDF results |
+| Dense rank | Position in semantic results |
+| Term overlap | Query-document lexical overlap |
+| Query length | Query token or word count |
+| Document length | Document token or word count |
+| Normalized scores | Each retriever's score divided by the query's maximum score for that retriever |
+| Standardized scores | Each retriever's score as a z-score within the query's candidate list |
+| RRF score and rank | Fused score and position in the RRF candidate list |
+
+Raw lexical scores scale with query length and are not directly comparable across queries. Per-query normalized features address this for pointwise models.
+
+Every candidate receives a score and rank from every retriever (Section 6.7), so no missing-value imputation is required.
+
+Feature scaling and preprocessing must be fitted on training data only. Per-query normalization uses only the query's own candidate list and does not use labels.
+
+### 6.7 Candidate Generation
+
+For each query:
+
+1. Score every corpus document using BM25.
+2. Score every corpus document using TF-IDF.
+3. Score every corpus document using dense embeddings.
+4. Compute each document's full-corpus rank for each retriever.
+5. Combine the full rankings using RRF.
+6. Select the top 100 unique candidate documents.
+7. Generate ranking features from the full-corpus scores and ranks.
+8. Associate candidates with available relevance judgments.
+
+Full-corpus scoring is computationally inexpensive for the SciFact corpus and guarantees that every candidate has a score and rank from every retriever.
+
+The same candidate-generation procedure will be applied to held-out test queries.
+
+### 6.8 Model Validation
+
+Use 5-fold grouped cross-validation by query ID within the official training split.
+
+The model selection metric is mean NDCG@10 over validation queries, computed using the protocol in Section 7.3.
+
+Hyperparameter selection must not use the official test split.
+
+Use fixed random seeds for candidate generation, negative sampling, and model initialization where applicable.
 
 ---
 
-## 7. Technology Stack
+## 7. Evaluation Methodology
+
+### 7.1 Primary Metrics
+
+| Metric | Purpose |
+|---|---|
+| NDCG@10 | Ranking quality with relevance positions |
+| Precision@5 | Proportion of relevant documents in the first five results |
+| Recall@100 | Coverage of relevant documents in the candidate pool |
+| MRR@10 | Position of the first relevant document |
+
+Metrics will be calculated per query and macro-averaged across the evaluation set.
+
+### 7.2 Comparison Groups
+
+The evaluation will compare:
+
+1. BM25.
+2. TF-IDF.
+3. Dense retrieval.
+4. RRF.
+5. RRF followed by Logistic Regression reranking.
+6. RRF followed by histogram-based Gradient Boosting reranking.
+
+All rerankers will operate on the same top-100 RRF candidate set.
+
+Candidate Recall@100 will be reported separately because reranking cannot recover documents absent from the candidate set. Because reranking only reorders the same 100 candidates, Recall@100 is identical for RRF and both rerankers by construction and will be reported once for those rows.
+
+### 7.3 Evaluation Protocol
+
+Validation and testing use the same procedure so that model selection optimizes the reported objective:
+
+1. Fit the model on sampled training rows (all positives plus up to 20 presumed negatives per query) from the training folds.
+2. For each held-out query, score all of its top-100 RRF candidates.
+3. Sort candidates by model score and compute per-query metrics.
+4. Macro-average metrics across held-out queries.
+
+During cross-validation the held-out queries are the validation fold. For final evaluation, the selected configuration is refit on the full training split and the held-out queries are the official test queries.
+
+The official test split is evaluated once, after model selection is complete. Row-level classification metrics such as accuracy or AUC on sampled rows shall not be used for model selection.
+
+Queries with no relevant document in the candidate set receive a score of zero for ranking metrics and remain in the macro-average.
+
+Test results for learned rerankers will additionally be reported for two subgroups: test queries whose relevant documents all appear in the training qrels ("seen") and the remaining queries ("unseen"). A reranker that improves only the seen subgroup indicates memorization rather than generalizable ranking.
+
+### 7.4 Experimental Reproducibility
+
+Every experiment shall record:
+
+- Dataset and split.
+- Dataset source and version.
+- Model identifiers.
+- Random seeds.
+- Feature configuration.
+- Ranking algorithm.
+- Hyperparameters.
+- Evaluation metrics.
+- Software versions.
+
+### 7.5 Future Context Optimization Research
+
+A future hypothesis will investigate whether relevance-aware context selection improves relevant information coverage under a fixed token budget.
+
+A proposed metric is relevant-chunk recall per 1,000 tokens.
+
+End-to-end LLM answer evaluation may be introduced as a separate experiment using a fixed local model and controlled evaluation questions.
+
+Neither experiment is required for the initial academic prototype.
+
+---
+
+## 8. Architecture and Technology
+
+### 8.1 Architecture Principles
+
+- Modular monolithic architecture.
+- Separation of ML implementation and application interfaces.
+- Replaceable retrieval and ranking algorithms.
+- Local-first data management.
+- Reproducible experimental pipelines.
+- Extensible document and retrieval abstractions.
+
+### 8.2 Technology Stack
 
 | Component | Technology |
 |---|---|
-| Programming language | Python 3.12 |
-| Environment management | venv |
+| Language | Python 3.12 |
+| Environment | venv |
 | Package management | pip |
-| Dependency manifest | requirements.txt |
-| Project configuration | pyproject.toml |
-| Machine learning | scikit-learn |
+| Project metadata | pyproject.toml |
+| ML | scikit-learn |
 | Deep learning | PyTorch |
 | Embeddings | Sentence Transformers |
+| Retrieval | BM25, TF-IDF, NumPy |
+| Configuration | TOML via Python 3.12 built-in `tomllib` |
+| Database | SQLite (Track B; not required for Phase 1) |
 | Data processing | NumPy, Pandas, SciPy |
-| Initial vector similarity | NumPy / scikit-learn |
-| Future vector indexing | FAISS or equivalent |
-| Database | SQLite |
-| Database abstraction | SQLAlchemy |
-| API | FastAPI |
+| Dataset benchmark | BEIR SciFact data files (direct download; the `beir` Python package is not used) |
+| API | FastAPI (future phase) |
+| Agent integration | MCP (future phase) |
 | Testing | pytest |
 | Code quality | Ruff, mypy |
 | Version control | Git / GitHub |
 
+The `beir` Python package is intentionally avoided because it depends on `pytrec_eval`, which requires native build tools on Windows. Dataset parsing and evaluation metrics are implemented directly and verified with unit tests.
+
+FAISS is not required for the initial implementation. Exact similarity search using NumPy or scikit-learn is sufficient for the SciFact corpus.
+
+PyTorch installation instructions shall account for platform-specific CUDA builds. The CUDA-enabled installation should be performed using the appropriate PyTorch package index before installing dependent ML packages.
+
+### 8.3 Dataset and Index Maintenance
+
+The canonical corpus will be stored separately from derived retrieval indexes.
+
+When documents are modified or deleted, affected indexes shall initially be rebuilt rather than relying on unsupported incremental updates.
+
 ---
 
-## 8. Development Phases
+## 9. Development Phases
+
+### Track A: Academic Prototype
 
 | Phase | Description | Completion Criteria |
 |---|---|---|
-| 0 | Project foundation | Repository, environment, documentation |
-| 1 | Data pipeline | Document ingestion and storage |
-| 2 | Retrieval | TF-IDF, BM25, semantic retrieval |
-| 3 | ML ranking | Trained and evaluated ranking models |
-| 4 | Context optimization | Token-budget-aware context construction |
-| 5 | Agent integration | REST API and MCP |
-| 6 | Adaptive learning | Feedback and user modeling |
-| 7 | Portfolio development | Documentation, dashboard, demonstrations |
+| 0 | Project foundation | Repository, environment, specification |
+| 1 | Dataset ingestion | SciFact corpus, queries, qrels |
+| 2 | Retrieval | BM25, TF-IDF, dense, RRF |
+| 3 | ML ranking and evaluation | Trained models, reproducible results |
 
-Phases 0–3 constitute the initial academic implementation. Later phases extend the system.
+**Academic completion is defined by the successful completion of Phases 0–3.**
+
+#### Phase 1 Definition: Dataset Ingestion
+
+**Objective:** Establish a reproducible local SciFact dataset pipeline.
+
+**Acceptance criteria:**
+
+- Download the official SciFact dataset without installing the BEIR Python package.
+- Parse corpus, queries, and relevance judgments.
+- Preserve document and query identifiers.
+- Preserve official train/test separation.
+- Validate document references in qrels.
+- Record actual dataset counts.
+- Store downloaded and processed data locally.
+- Add tests for parsing, identifiers, and split integrity.
+- Document dataset provenance and processing decisions.
+
+**Explicitly excluded:** SQLite, embeddings, retrieval algorithms, and ranking models.
+
+Phase 1 uses file-based storage. SQLite will be introduced with general-purpose document ingestion in Track B.
+
+A context builder and REST API are not required for the academic submission.
+
+### Track B: Full Application
+
+| Phase | Description |
+|---|---|
+| 4 | Context construction and optimization |
+| 5 | REST API and MCP integration |
+| 6 | Feedback and adaptive learning |
+| 7 | Memory management and personalization |
+| 8 | Dashboard, monitoring, and portfolio development |
+
+Track B extends the academic implementation.
 
 ---
 
-## 9. MVP Acceptance Criteria
+## 10. Academic Acceptance Criteria
 
-The initial MVP will be considered complete when:
+The academic prototype is complete when:
 
-1. Documents can be ingested and stored locally.
-2. Queries can retrieve documents using TF-IDF, BM25, and semantic embeddings.
-3. A supervised ML model can rank retrieved documents.
-4. At least two candidate ranking algorithms have been compared.
-5. Retrieval performance is evaluated using Precision@K, Recall@K, and NDCG.
-6. Evaluation uses a held-out dataset.
-7. The system can construct a context package from ranked results.
-8. Core retrieval functionality is accessible through a REST endpoint.
-9. Context scopes and local data isolation are implemented and tested.
+1. The official SciFact dataset is ingested and validated.
+2. BM25, TF-IDF, and dense retrieval are implemented.
+3. RRF combines retrieval results.
+4. Training pairs are generated from the official training qrels.
+5. Query-level data leakage is prevented.
+6. Logistic Regression and histogram-based Gradient Boosting models are trained and compared.
+7. Evaluation is conducted on the untouched official test split.
+8. NDCG@10, Precision@5, Recall@100, and MRR@10 are reported.
+9. A reproducible experiment script produces the final results table.
+10. Findings, limitations, and conclusions are documented.
 
 ---
 
-## 10. Future Development Opportunities
+## 11. Future Development Opportunities
 
-Potential future research and development directions include:
+Potential extensions include:
 
+- Document chunking and hierarchical retrieval.
+- Token-budget-aware context optimization.
 - Temporal knowledge modeling.
 - Adaptive user preference learning.
 - Contextual bandit-based retrieval optimization.
 - Knowledge graph integration.
 - Multi-agent knowledge sharing.
-- Computer vision and robotics integration.
-- Sensor data retrieval and analysis.
+- Robotics and sensor data integration.
 - Automated retrieval strategy selection.
 
-These opportunities should be evaluated independently rather than assumed to be part of the core project.
+These features should be evaluated independently rather than assumed to be part of the core project.
 
 ---
 
-## 11. Project Success Criteria
+## 12. Project Success Criteria
 
-Cortex will be considered successful as an applied machine learning project if it demonstrates:
+Cortex will be considered successful as an academic machine learning project if it demonstrates:
 
-1. A functional local information retrieval system.
-2. A reproducible ML training and evaluation pipeline.
-3. Quantitative comparisons between traditional and ML-based retrieval methods.
-4. Evidence supporting or rejecting the stated research hypotheses.
-5. A modular and maintainable software architecture.
-6. A practical demonstration of its usefulness to an external AI application.
+1. A functional local information retrieval pipeline.
+2. A reproducible supervised ML training process.
+3. Quantitative comparisons between established retrieval baselines and learned ranking models.
+4. Evidence supporting or rejecting the research hypotheses.
+5. Clear documentation of methodology and limitations.
+6. A foundation for future integration into external AI applications.
 
 The primary measure of success is not the number of implemented features, but whether the machine learning components provide measurable improvements over established baselines.
 
 ---
 
-**End of Project Specification**
-
+**End of Project Specification — Version 0.3.0**

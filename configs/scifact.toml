@@ -1,0 +1,51 @@
+# Cortex experiment configuration: BEIR SciFact
+# Read with Python's built-in tomllib. Relative paths resolve against the project root.
+
+[paths]
+raw_dir = "data/raw/scifact"
+processed_dir = "data/processed/scifact"
+
+[dataset]
+name = "scifact"
+source_url = "https://public.ukp.informatik.tu-darmstadt.de/thakur/BEIR/datasets/scifact.zip"
+# Optional expected SHA-256 of the archive. Empty = record only, do not enforce.
+archive_sha256 = ""
+split_train = "train"
+split_test = "test"
+scope = "scifact"
+
+[preprocessing]
+document_fields = ["title", "text"]
+lowercase = true
+token_pattern = "\\b\\w+\\b"
+remove_stopwords = true
+stemming = false
+
+[embedding]
+model = "sentence-transformers/all-MiniLM-L6-v2"
+normalize = true
+batch_size = 32
+
+[retrieval]
+top_k = 100
+rrf_k = 60
+
+[ranking]
+models = ["logistic_regression", "hist_gradient_boosting"]
+negative_samples_per_query = 20
+cv_folds = 5
+selection_metric = "ndcg@10"
+
+[ranking.logistic_regression]
+C = [0.1, 1.0, 10.0]
+
+[ranking.hist_gradient_boosting]
+learning_rate = [0.05, 0.1]
+max_depth = [3, 0]       # 0 = unlimited, mapped to None (TOML has no null)
+max_iter = [100, 300]
+
+[evaluation]
+metrics = ["ndcg@10", "precision@5", "recall@100", "mrr@10"]
+
+[experiment]
+random_seed = 42

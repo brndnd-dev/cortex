@@ -80,3 +80,28 @@ def scifact_config(tmp_path: Path) -> dict[str, Any]:
         },
         "_meta": {"project_root": str(tmp_path)},
     }
+
+
+class FakeEncoder:
+    """Deterministic bag-of-words hashing encoder standing in for a SentenceTransformer."""
+
+    def __init__(self, dim: int = 64) -> None:
+        self.dim = dim
+        self.calls = 0
+
+    def encode(self, sentences: list[str], **kwargs: Any) -> Any:
+        import zlib
+
+        import numpy as np
+
+        self.calls += 1
+        out = np.zeros((len(sentences), self.dim), dtype=np.float32)
+        for i, s in enumerate(sentences):
+            for word in s.lower().split():
+                out[i, zlib.crc32(word.strip(".,").encode()) % self.dim] += 1.0
+        return out
+
+
+@pytest.fixture
+def fake_encoder() -> FakeEncoder:
+    return FakeEncoder()

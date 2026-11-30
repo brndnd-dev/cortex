@@ -264,3 +264,9 @@ experiments/results/*
 # IDE
 .idea/
 .vscode/
+
+# Local runtime data and trained models
+data/local/*
+!data/local/.gitkeep
+models/*
+!models/.gitkeep

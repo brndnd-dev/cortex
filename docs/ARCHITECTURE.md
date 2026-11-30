@@ -584,6 +584,8 @@ Standardized retrieval results should contain:
 
 This makes retrieval methods interchangeable.
 
+Implemented in `retrieval/base.py`: `fit(documents)`, `score_all(query)`, `score_many(queries)` (batched score matrix, overridden by every retriever for efficiency), `ranks(scores)`, and `search(query, top_k)`.
+
 ### 7.1.1 Full-Corpus Scoring
 
 In addition to `search`, each retriever exposes a method that returns a score for every document in the corpus for a given query, aligned to a shared document-ID order:
@@ -611,9 +613,9 @@ Ties are broken deterministically by document ID.
 
 BM25 will provide the primary probabilistic lexical retrieval baseline.
 
-The initial implementation will use `rank-bm25`.
+The implementation reproduces the `rank_bm25.BM25Okapi` formula (k1 = 1.5, b = 0.75, epsilon floor of 0.25 × average IDF for negative IDF values) but is vectorized as a sparse document-term weight matrix, so the full corpus is scored for all queries with one sparse matrix product. A unit test verifies score equality with `rank_bm25.BM25Okapi` when `rank-bm25` is installed.
 
-Documents will be tokenized and indexed during corpus initialization.
+Documents will be tokenized and indexed during corpus initialization. Indexes are rebuilt on each run (under one second for SciFact) rather than persisted; only dense embeddings are cached.
 
 ### 7.3 TF-IDF
 
@@ -625,7 +627,7 @@ The fitted vectorizer and document matrix will be stored locally.
 
 ### 7.4 Dense Retrieval
 
-Dense retrieval will use Sentence Transformers.
+Dense retrieval will use Sentence Transformers. Document embeddings are cached in `data/processed/scifact/dense/<model>/` with a metadata file recording the model, resolved Hugging Face revision, dimension, and a SHA-256 fingerprint of the embedded document IDs and text; the cache is reused only when all of these match. The encoder is injectable so tests run without downloading a model.
 
 Default model:
 

@@ -34,6 +34,17 @@ If the download fails, download `scifact.zip` manually from the URL in `configs/
 python -m cortex.data.beir_scifact --archive path\to\scifact.zip
 ```
 
+## Phase 2: Retrieval baselines
+
+```powershell
+python -m cortex.evaluation.benchmark            # test split
+python -m cortex.evaluation.benchmark --splits test train
+```
+
+Fits BM25, TF-IDF, and dense retrieval (`all-MiniLM-L6-v2`, downloaded and cached on first run), fuses them with
+reciprocal rank fusion, and reports NDCG@10, P@5, R@100, and MRR@10. Results are written to
+`experiments/results/scifact/<run_id>/` (`metrics.json`, `config.json`, `per_query_results.csv`, `summary.md`).
+
 ## Tests
 
 ```powershell
@@ -48,5 +59,5 @@ Real-data tests in `tests/evaluation/` are skipped until the dataset has been pr
 |---|---|---|
 | 0 | Project foundation | Complete |
 | 1 | SciFact ingestion and validation | Complete |
-| 2 | BM25, TF-IDF, dense retrieval, RRF | Planned |
+| 2 | BM25, TF-IDF, dense retrieval, RRF | Complete |
 | 3 | Supervised reranking and evaluation | Planned |

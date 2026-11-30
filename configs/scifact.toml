@@ -4,6 +4,7 @@
 [paths]
 raw_dir = "data/raw/scifact"
 processed_dir = "data/processed/scifact"
+results_dir = "experiments/results/scifact"
 
 [dataset]
 name = "scifact"
@@ -25,10 +26,20 @@ stemming = false
 model = "sentence-transformers/all-MiniLM-L6-v2"
 normalize = true
 batch_size = 32
+device = "auto"          # "auto", "cpu", or "cuda"
+revision = ""            # optional Hugging Face commit to pin; empty = latest
 
 [retrieval]
 top_k = 100
 rrf_k = 60
+
+[retrieval.bm25]
+k1 = 1.5
+b = 0.75
+epsilon = 0.25          # rank_bm25 floor for negative IDF
+
+[retrieval.tfidf]
+sublinear_tf = false
 
 [ranking]
 models = ["logistic_regression", "hist_gradient_boosting"]

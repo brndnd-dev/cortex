@@ -97,7 +97,7 @@ A running record of decisions, AI tool usage, and issues found during developmen
 
 ### 2026-11-29 — Phase 2: Real baseline results (H1)
 
-- **Run:** `20261129-231629_phase2_baselines`, run locally on Windows. Dense embeddings for 5,183 docs took 43 s. Snapshot in `docs/results/phase2_baselines.md`.
+- **Run:** `20261129-231629_phase2_baselines`, run locally on Windows. Dense embeddings for 5,183 docs took 43 s. The snapshot in `docs/results/phase2_baselines.md` is from the final run `20261130-000816_phase2_baselines`: identical metrics, model revision recorded, corrected latency (dense 0.48 ms/query, RRF 1.74 ms/query).
 
 | Test (300 queries) | NDCG@10 | P@5 | R@100 | MRR@10 |
 |---|---:|---:|---:|---:|

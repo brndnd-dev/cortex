@@ -133,6 +133,9 @@ def run_baselines(
     for name, retriever in retrievers.items():
         start = time.perf_counter()
         retriever.fit(documents)
+        # Warm-up query so one-time costs (e.g. loading the dense model after an embedding
+        # cache hit) count toward setup time rather than per-query latency.
+        retriever.score_many(["warm-up query"])
         build_seconds[name] = round(time.perf_counter() - start, 3)
         logger.info("Fitted %s in %.1fs", name, build_seconds[name])
     rrf = RRFRetriever(list(retrievers.values()), k=float(config.get("retrieval", {}).get("rrf_k", 60)))
@@ -203,8 +206,9 @@ def summary_markdown(results: dict[str, Any]) -> str:
         f"- Dense model: `{dense['model']}` (revision `{dense['model_revision']}`), "
         f"dim {dense['dimension']}.",
         f"- RRF k = {cfg['retrievers']['rrf']['k']}, fused over full-corpus rankings of BM25, TF-IDF, dense.",
-        "- Latency is batched scoring time divided by the number of queries (full corpus scored per query).",
-        f"- Index build seconds: {cfg['index_build_seconds']}.",
+        "- Latency is batched scoring time divided by the number of queries (full corpus scored per query),",
+        "  measured after a warm-up query; model loading is included in setup seconds.",
+        f"- Setup seconds (index build or cache load, plus warm-up): {cfg['index_build_seconds']}.",
         "",
     ]
     return "\n".join(lines)

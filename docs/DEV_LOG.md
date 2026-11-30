@@ -111,3 +111,5 @@ A running record of decisions, AI tool usage, and issues found during developmen
 - **Phase 3 ceiling:** RRF recall@100 = 0.952, so about 5% of relevant test documents are outside the candidate pool and no reranker can recover them.
 - **Issues caught / corrections:** the run recorded the dense model revision as `unknown` (the local-path lookup didn't work with the installed library versions). Fixed to also check the local Hugging Face cache; the next run fills in the revision automatically, including on a cache hit.
 - **Next:** Phase 3 (feature generation, LR and HistGradientBoosting rerankers, grouped CV).
+
+- **Follow-up (2026-11-30):** the rerun recorded the model revision (`1110a243...4d41`) and reproduced every test metric exactly. It also showed dense latency jumping from 0.4 to 40 ms/query. Cause: after an embedding-cache hit, the model now loads during the first timed query batch instead of during setup. Fixed by running one untimed warm-up query per retriever during setup, so loading time is reported as setup time, not per-query latency.

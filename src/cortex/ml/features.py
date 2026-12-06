@@ -9,11 +9,15 @@ per-query normalization uses only that query's own candidate list.
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 
 RETRIEVERS = ("bm25", "tfidf", "dense")
+
+# Bump when feature definitions or their order change; saved models record it and
+# refuse to load against a different version.
+FEATURE_SCHEMA_VERSION = 1
 
 FEATURE_NAMES: list[str] = (
     [f"{m}_score" for m in RETRIEVERS]
@@ -22,6 +26,39 @@ FEATURE_NAMES: list[str] = (
     + [f"{m}_zscore" for m in RETRIEVERS]
     + ["rrf_score", "rrf_log_rank", "term_overlap", "query_length", "doc_log_length"]
 )
+
+QUERY_RELATIVE_FEATURES: list[str] = (
+    [f"{m}_log_rank" for m in RETRIEVERS]
+    + [f"{m}_max_norm" for m in RETRIEVERS]
+    + [f"{m}_zscore" for m in RETRIEVERS]
+    + ["rrf_log_rank", "term_overlap"]
+)
+
+# Named feature subsets. "query_relative" is the default since the Phase 3 ablation showed the
+# full set lets gradient boosting partly memorize documents (DEV_LOG, 2026-12-06).
+FEATURE_SETS: dict[str, list[str]] = {
+    "full": list(FEATURE_NAMES),
+    "no_doc_length": [f for f in FEATURE_NAMES if f != "doc_log_length"],
+    "query_relative": QUERY_RELATIVE_FEATURES,
+}
+DEFAULT_FEATURE_SET = "query_relative"
+
+
+def resolve_feature_set(name_or_features: str | Sequence[str] | None) -> tuple[str, list[str]]:
+    """Return ``(label, features)`` for a named set, an explicit list, or ``None`` (the default set)."""
+    if name_or_features is None:
+        return DEFAULT_FEATURE_SET, list(FEATURE_SETS[DEFAULT_FEATURE_SET])
+    if isinstance(name_or_features, str):
+        if name_or_features not in FEATURE_SETS:
+            raise ValueError(
+                f"Unknown feature set {name_or_features!r}; expected one of {sorted(FEATURE_SETS)}"
+            )
+        return name_or_features, list(FEATURE_SETS[name_or_features])
+    features = list(name_or_features)
+    unknown = [f for f in features if f not in FEATURE_NAMES]
+    if unknown or not features:
+        raise ValueError(f"Unknown or empty features: {unknown or features}")
+    return "custom", features
 
 
 @dataclass
@@ -51,6 +88,14 @@ class CandidateSet:
         if len(query_indices) == 0:
             return np.empty(0, dtype=np.int64)
         return np.concatenate([np.arange(self.offsets[i], self.offsets[i + 1]) for i in query_indices])
+
+    def select(self, features: Sequence[str]) -> CandidateSet:
+        """A copy restricted to ``features`` (in the given order). Rows, labels and IDs are shared."""
+        unknown = [f for f in features if f not in self.feature_names]
+        if unknown or not features:
+            raise ValueError(f"Unknown or empty feature selection: {unknown or features}")
+        cols = [self.feature_names.index(f) for f in features]
+        return replace(self, X=self.X[:, cols], feature_names=list(features))
 
     def coverage(self) -> dict[str, float | int]:
         """How many queries have at least one / all relevant documents in their candidates."""

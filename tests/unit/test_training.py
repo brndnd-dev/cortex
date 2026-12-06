@@ -115,3 +115,52 @@ def test_paired_comparison() -> None:
     assert paired_comparison([0.5, 0.5], [0.5, 0.5])["wilcoxon_p"] == 1.0
     with pytest.raises(ValueError):
         paired_comparison([1.0], [1.0, 2.0])
+
+
+def test_document_groups_join_queries_sharing_relevant_docs() -> None:
+    from cortex.ml.training import document_groups, group_summary
+
+    qids = ["a", "b", "c", "d", "e"]
+    qrels = {"a": {"d1": 1}, "b": {"d1": 1, "d2": 1}, "c": {"d2": 1}, "d": {"d9": 1}, "e": {"d1": 0}}
+    groups = document_groups(qids, qrels)
+    assert groups[0] == groups[1] == groups[2]  # a-b share d1, b-c share d2 (transitive)
+    assert len({groups[0], groups[3], groups[4]}) == 3  # relevance 0 does not link e
+    assert group_summary(groups) == {"groups": 3, "largest_group": 3, "singletons": 2}
+
+
+def test_grouped_folds_keep_groups_whole_and_balanced() -> None:
+    groups = np.array([0, 0, 0, 1, 2, 3, 4, 5, 5, 6, 7, 8])
+    folds = query_folds(len(groups), 3, seed=0, groups=groups)
+    val = np.concatenate([v for _, v in folds])
+    assert sorted(val.tolist()) == list(range(len(groups)))
+    for train, v in folds:
+        assert set(groups[train]).isdisjoint(groups[v])
+    assert max(len(v) for _, v in folds) - min(len(v) for _, v in folds) <= 1
+    with pytest.raises(ValueError):
+        query_folds(3, 5, seed=0, groups=np.array([0, 0, 1]))
+
+
+def test_cross_validation_document_grouping() -> None:
+    cands, qrels = synthetic_candidates(n_queries=40)
+    grid = [{"C": 1.0}]
+    rec = cross_validate(cands, qrels, "logistic_regression", grid, n_splits=4, grouping="document")[0]
+    assert rec["grouping"] == "document" and len(rec["fold_scores"]) == 4
+    with pytest.raises(ValueError):
+        cross_validate(cands, qrels, "logistic_regression", [{"C": 1.0}], grouping="random")
+
+
+def test_load_reranker_checks_feature_schema(tmp_path) -> None:
+    from cortex.ml.features import FEATURE_SCHEMA_VERSION
+    from cortex.ml.registry import IncompatibleModelError, load_reranker
+
+    cands, _ = synthetic_candidates(n_queries=5)
+    model = make_model("logistic_regression", {"C": 1.0}, seed=0).fit(cands.X, cands.y)
+    ok = {"features": ["bm25_max_norm", "term_overlap"], "feature_schema_version": FEATURE_SCHEMA_VERSION}
+    save_model(model, ok, tmp_path, "good")
+    assert load_reranker(tmp_path, "good")[1]["features"] == ok["features"]
+    save_model(model, ok | {"feature_schema_version": FEATURE_SCHEMA_VERSION + 1}, tmp_path, "old")
+    with pytest.raises(IncompatibleModelError):
+        load_reranker(tmp_path, "old")
+    save_model(model, ok | {"features": ["signal"]}, tmp_path, "alien")
+    with pytest.raises(IncompatibleModelError):
+        load_reranker(tmp_path, "alien")

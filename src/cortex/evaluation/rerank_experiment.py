@@ -23,6 +23,7 @@ import logging
 import sys
 import time
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -31,28 +32,33 @@ import numpy as np
 from sklearn.inspection import permutation_importance
 
 from cortex.config.settings import load_config, resolve_path
-from cortex.data.beir_scifact import MANIFEST_FILE, load_processed
-from cortex.evaluation.benchmark import (
-    METHOD_LABELS,
-    _package_versions,
-    build_retrievers,
-    score_split,
-    top_k_run,
-)
+from cortex.core.provenance import package_versions
+from cortex.core.retrievers import build_retrievers, build_rrf, fit_retrievers, score_split, top_k_run
+from cortex.data.beir_scifact import MANIFEST_FILE, ScifactDataset, load_processed
+from cortex.evaluation.benchmark import METHOD_LABELS
 from cortex.evaluation.metrics import evaluate_run
 from cortex.evaluation.significance import paired_comparison
-from cortex.ml.features import RETRIEVERS, CandidateSet, build_candidates
+from cortex.ml.features import (
+    FEATURE_SCHEMA_VERSION,
+    RETRIEVERS,
+    CandidateSet,
+    build_candidates,
+    resolve_feature_set,
+)
 from cortex.ml.registry import save_model
 from cortex.ml.training import (
     MODEL_LABELS,
     cross_validate,
+    document_groups,
     fit_final,
+    group_summary,
     model_scores,
     param_grid,
     rerank_run,
     sample_training_rows,
     select_best,
 )
+from cortex.retrieval.base import BaseRetriever
 from cortex.retrieval.dense import Encoder
 from cortex.retrieval.fusion import RRFRetriever
 from cortex.retrieval.preprocessing import Tokenizer, document_text
@@ -61,6 +67,22 @@ logger = logging.getLogger(__name__)
 
 LABELS = METHOD_LABELS | MODEL_LABELS
 DEFAULT_METRICS = ["ndcg@10", "precision@5", "recall@100", "mrr@10"]
+
+
+def cv_description(grouping: str, n_splits: int, seed: int) -> str:
+    if grouping == "document":
+        return (
+            f"{n_splits}-fold CV over training queries, grouped so queries sharing a relevant "
+            f"document stay together (seed {seed})"
+        )
+    return f"{n_splits}-fold KFold over training query IDs (shuffled, seed {seed})"
+
+
+def cv_groups(cands: CandidateSet, qrels: Mapping[str, Mapping[str, int]], grouping: str) -> np.ndarray:
+    """Group labels used for CV (one per query; singletons for query grouping)."""
+    if grouping == "document":
+        return document_groups(cands.query_ids, qrels)
+    return np.arange(len(cands.query_ids))
 
 
 def _seen_unseen(
@@ -101,43 +123,41 @@ def _feature_importance(
     return out
 
 
-def run_reranking(
-    config: dict[str, Any],
-    *,
-    encoder: Encoder | None = None,
-    save: bool = True,
-    run_id: str | None = None,
-) -> dict[str, Any]:
-    started = time.perf_counter()
+@dataclass
+class PreparedCandidates:
+    """Everything the experiments need after retrieval and feature building."""
+
+    dataset: ScifactDataset
+    train: CandidateSet
+    test: CandidateSet
+    baseline_runs: dict[str, dict[str, list[str]]]
+    retrievers: dict[str, BaseRetriever]
+    rrf: RRFRetriever
+    split_train: str
+    split_test: str
+    archive_sha256: str | None
+    dataset_counts: dict[str, Any] | None
+
+
+def prepare_candidates(config: dict[str, Any], *, encoder: Encoder | None = None) -> PreparedCandidates:
+    """Fit retrievers, score train and test queries, and build top-k RRF candidate features."""
     processed_dir = resolve_path(config, config["paths"]["processed_dir"])
     dataset = load_processed(processed_dir)
     documents = list(dataset.documents.values())
     pre = config.get("preprocessing", {})
     fields = tuple(pre.get("document_fields", ["title", "text"]))
     tokenizer = Tokenizer.from_config(pre)
-    ranking_cfg = config.get("ranking", {})
-    model_names = list(ranking_cfg.get("models", ["logistic_regression", "hist_gradient_boosting"]))
-    n_neg = int(ranking_cfg.get("negative_samples_per_query", 20))
-    n_splits = int(ranking_cfg.get("cv_folds", 5))
-    selection_metric = str(ranking_cfg.get("selection_metric", "ndcg@10"))
-    metrics = list(config.get("evaluation", {}).get("metrics", DEFAULT_METRICS))
     depth = int(config.get("retrieval", {}).get("top_k", 100))
-    seed = int(config.get("experiment", {}).get("random_seed", 42))
     split_train = config["dataset"].get("split_train", "train")
     split_test = config["dataset"].get("split_test", "test")
 
-    # 1. Retrieval --------------------------------------------------------------
     retrievers = build_retrievers(config, encoder=encoder, cache_dir=processed_dir / "dense")
-    for retriever in retrievers.values():
-        retriever.fit(documents)
-        retriever.score_many(["warm-up query"])
-    rrf = RRFRetriever(list(retrievers.values()), k=float(config.get("retrieval", {}).get("rrf_k", 60)))
-    rrf.fit(documents)
+    fit_retrievers(retrievers, documents)
+    rrf = build_rrf(config, retrievers, documents)
     doc_token_lists = [tokenizer(document_text(d, fields)) for d in documents]
     doc_tokens = [set(t) for t in doc_token_lists]
     doc_lengths = np.array([len(t) for t in doc_token_lists])
 
-    # 2. Candidates and features ---------------------------------------------------
     cands: dict[str, CandidateSet] = {}
     baseline_runs: dict[str, dict[str, list[str]]] = {}
     for split in (split_train, split_test):
@@ -160,8 +180,48 @@ def run_reranking(
         if split == split_test:
             baseline_runs = {m: top_k_run(qids, scores[m], rrf, depth) for m in (*RETRIEVERS, "rrf")}
         del scores
-    train_c, test_c = cands[split_train], cands[split_test]
-    logger.info("Train candidates: %s", train_c.coverage())
+    logger.info("Train candidates: %s", cands[split_train].coverage())
+    manifest = json.loads((processed_dir / MANIFEST_FILE).read_text(encoding="utf-8"))
+    return PreparedCandidates(
+        dataset=dataset,
+        train=cands[split_train],
+        test=cands[split_test],
+        baseline_runs=baseline_runs,
+        retrievers=retrievers,
+        rrf=rrf,
+        split_train=split_train,
+        split_test=split_test,
+        archive_sha256=manifest.get("archive", {}).get("sha256"),
+        dataset_counts=manifest.get("counts"),
+    )
+
+
+def run_reranking(
+    config: dict[str, Any],
+    *,
+    encoder: Encoder | None = None,
+    save: bool = True,
+    run_id: str | None = None,
+    prepared: PreparedCandidates | None = None,
+) -> dict[str, Any]:
+    started = time.perf_counter()
+    ranking_cfg = config.get("ranking", {})
+    model_names = list(ranking_cfg.get("models", ["logistic_regression", "hist_gradient_boosting"]))
+    n_neg = int(ranking_cfg.get("negative_samples_per_query", 20))
+    n_splits = int(ranking_cfg.get("cv_folds", 5))
+    selection_metric = str(ranking_cfg.get("selection_metric", "ndcg@10"))
+    metrics = list(config.get("evaluation", {}).get("metrics", DEFAULT_METRICS))
+    depth = int(config.get("retrieval", {}).get("top_k", 100))
+    seed = int(config.get("experiment", {}).get("random_seed", 42))
+    grouping = str(ranking_cfg.get("cv_grouping", "document"))
+    feature_set, features = resolve_feature_set(ranking_cfg.get("feature_set"))
+
+    # 1-2. Retrieval, candidates and features ---------------------------------------------
+    prep = prepared or prepare_candidates(config, encoder=encoder)
+    dataset, retrievers, rrf = prep.dataset, prep.retrievers, prep.rrf
+    split_train, split_test = prep.split_train, prep.split_test
+    train_c, test_c = prep.train.select(features), prep.test.select(features)
+    baseline_runs = prep.baseline_runs
 
     # 3-4. Model selection on the training split only ---------------------------------------------
     cv_records: dict[str, list[dict[str, Any]]] = {}
@@ -178,6 +238,7 @@ def run_reranking(
             negatives_per_query=n_neg,
             seed=seed,
             metric=selection_metric,
+            grouping=grouping,
         )
         best[name] = select_best(cv_records[name])
         models[name] = fit_final(train_c, name, best[name]["params"], negatives_per_query=n_neg, seed=seed)
@@ -229,22 +290,24 @@ def run_reranking(
             )
 
     importance = _feature_importance(models, train_c, sampled_rows, seed)
-    manifest = json.loads((processed_dir / MANIFEST_FILE).read_text(encoding="utf-8"))
     run_config: dict[str, Any] = {
         "stage": "phase3_reranking",
         "dataset": {
-            "name": manifest.get("dataset"),
-            "archive_sha256": manifest.get("archive", {}).get("sha256"),
-            "counts": manifest.get("counts"),
+            "name": config["dataset"].get("name", "scifact"),
+            "archive_sha256": prep.archive_sha256,
+            "counts": prep.dataset_counts,
         },
         "splits": {"train": split_train, "test": split_test},
         "candidate_generation": {"method": "rrf", "depth": depth, "rrf": rrf.describe()},
         "retrievers": {n: r.describe() for n, r in retrievers.items()},
         "features": train_c.feature_names,
+        "feature_set": feature_set,
+        "feature_schema_version": FEATURE_SCHEMA_VERSION,
         "training": {
             "negatives_per_query": n_neg,
             "class_weight": "balanced",
-            "cv": f"{n_splits}-fold KFold over training query IDs (shuffled, seed {seed})",
+            "cv": cv_description(grouping, n_splits, seed),
+            "cv_groups": group_summary(cv_groups(train_c, dataset.qrels[split_train], grouping)),
             "selection_metric": selection_metric,
             "protocol": "fit on sampled rows; rerank full candidate lists of held-out queries",
             "training_rows": int(len(sampled_rows)),
@@ -252,7 +315,7 @@ def run_reranking(
         },
         "selected": {n: b["params"] for n, b in best.items()},
         "random_seed": seed,
-        "software": _package_versions(),
+        "software": package_versions(),
         "created_at": datetime.now(UTC).replace(microsecond=0).isoformat(),
         "runtime_seconds": None,
     }
@@ -282,6 +345,9 @@ def run_reranking(
                     "cv_std": best[name]["std"],
                     "selection_metric": selection_metric,
                     "features": train_c.feature_names,
+                    "feature_set": feature_set,
+                    "feature_schema_version": FEATURE_SCHEMA_VERSION,
+                    "cv_grouping": grouping,
                     "training_rows": int(len(sampled_rows)),
                     "random_seed": seed,
                     "run_id": run_id,
@@ -391,6 +457,8 @@ def summary_markdown(results: dict[str, Any]) -> str:
         f"- Training rows: {cfg['training']['training_rows']} "
         f"({cfg['training']['training_positive_rows']} positive), up to "
         f"{cfg['training']['negatives_per_query']} presumed negatives per query, class_weight=balanced.",
+        f"- Feature set: `{cfg['feature_set']}` ({len(cfg['features'])} features, schema "
+        f"v{cfg['feature_schema_version']}).",
         f"- CV: {cfg['training']['cv']}; {cfg['training']['protocol']}.",
         f"- Runtime: {cfg['runtime_seconds']} s.",
         "",

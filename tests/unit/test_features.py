@@ -82,3 +82,28 @@ def test_coverage() -> None:
     assert cov["queries_with_positive_candidate"] == 1
     assert cov["queries_without_positive_candidate"] == 1
     assert cov["candidate_recall"] == pytest.approx(1 / 3, abs=1e-4)
+
+
+def test_select_restricts_columns() -> None:
+    cands, _ = make_set()
+    sub = cands.select(["bm25_max_norm", "term_overlap"])
+    assert sub.X.shape == (6, 2) and sub.feature_names == ["bm25_max_norm", "term_overlap"]
+    np.testing.assert_array_equal(sub.X[:, 1], col(cands, "term_overlap"))
+    assert sub.y is cands.y and cands.X.shape[1] == len(FEATURE_NAMES)
+    with pytest.raises(ValueError):
+        cands.select(["nope"])
+    with pytest.raises(ValueError):
+        cands.select([])
+
+
+def test_resolve_feature_set() -> None:
+    from cortex.ml.features import DEFAULT_FEATURE_SET, FEATURE_SETS, resolve_feature_set
+
+    assert resolve_feature_set(None) == (DEFAULT_FEATURE_SET, FEATURE_SETS[DEFAULT_FEATURE_SET])
+    label, feats = resolve_feature_set("query_relative")
+    assert label == "query_relative" and "doc_log_length" not in feats and len(feats) == 11
+    assert resolve_feature_set(["term_overlap"]) == ("custom", ["term_overlap"])
+    with pytest.raises(ValueError):
+        resolve_feature_set("nope")
+    with pytest.raises(ValueError):
+        resolve_feature_set(["nope"])

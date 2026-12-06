@@ -75,6 +75,11 @@ class BaseRetriever(ABC):
         if not self.document_ids:
             raise RuntimeError(f"{type(self).__name__} has not been fitted")
 
+    @property
+    def tie_keys(self) -> np.ndarray:
+        """Per-document tie-break keys (position in sorted document-ID order)."""
+        return self._tie_keys
+
     # -- scoring -----------------------------------------------------------
     @abstractmethod
     def score_all(self, query: str) -> np.ndarray:

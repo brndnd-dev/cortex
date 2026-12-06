@@ -1,75 +1,92 @@
 # Cortex
 
+[![CI](https://github.com/brndnd-dev/cortex/actions/workflows/ci.yml/badge.svg)](https://github.com/brndnd-dev/cortex/actions/workflows/ci.yml)
+
 Adaptive machine learning context engine for local AI systems.
 
-Cortex retrieves, ranks, and (eventually) packages context for local LLMs and agents. The current academic
-prototype (Track A) compares lexical, dense, and hybrid retrieval with supervised reranking on BEIR SciFact.
+Cortex retrieves, ranks, and (eventually) packages context for local LLMs and agents, entirely on your own
+machine. The research prototype compares lexical, dense, and hybrid retrieval with supervised reranking on
+BEIR SciFact.
 
-See [docs/PROJECT_SPEC.md](docs/PROJECT_SPEC.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+See [docs/PROJECT_SPEC.md](docs/PROJECT_SPEC.md), [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), and the
+development log in [docs/DEV_LOG.md](docs/DEV_LOG.md).
 
-## Setup (Windows, Python 3.12)
+## Results (SciFact test, 300 queries)
 
-```powershell
+| Method | NDCG@10 |
+|---|---:|
+| TF-IDF | 0.580 |
+| Dense (all-MiniLM-L6-v2) | 0.645 |
+| BM25 | 0.670 |
+| RRF (BM25 + TF-IDF + dense) | 0.684 |
+| RRF + Logistic Regression | 0.716 |
+| RRF + HistGradientBoosting | 0.731 |
+
+The gradient-boosting gain over RRF is significant (+0.048, 95% CI [+0.028, +0.069]). A feature ablation showed
+the full feature set partly memorizes documents; with query-relative features only, the gain is about the same
+for queries whose documents were or were not seen in training (+0.045 / +0.044). Details:
+[Phase 2](docs/results/phase2_baselines.md) · [Phase 3](docs/results/phase3_reranking.md) ·
+[ablation](docs/results/phase3_ablation.md).
+
+## Setup (Python 3.12, bash)
+
+Commands are written for bash (Git Bash on Windows; on Linux/macOS use `.venv/bin/activate`).
+
+```bash
 python -m venv .venv
-.venv\Scripts\activate
-pip install -r requirements.txt
-pip install -e .
+source .venv/Scripts/activate
+# GPU (NVIDIA): install the CUDA build of PyTorch first, or pip will pull a CPU-only build on Windows.
+pip install torch --index-url https://download.pytorch.org/whl/cu134
+pip install -e ".[dense,dev]"
+python -c "import torch; print(torch.cuda.is_available())"   # expect True with a working GPU setup
 ```
 
-## Phase 1: Prepare the SciFact dataset
+- `dense` installs Sentence Transformers for dense retrieval. With `embedding.device = "auto"` it uses the GPU when
+  PyTorch can see one. Pick the CUDA index that matches your driver at pytorch.org; `cu134` matches the environment
+  in `requirements.txt`.
+- `dev` installs pytest, ruff, mypy, and `rank-bm25` (used only to verify the BM25 implementation).
+- `requirements.txt` pins the exact environment used for the reported results.
 
-```powershell
-python -m cortex.data.beir_scifact
-```
+## Usage
 
-This downloads the official BEIR SciFact archive (no `beir` package required), validates it, and writes:
+All steps run through one command, `cortex <command>` (or `python -m cortex.cli <command>`):
 
-- `data/raw/scifact/` - original archive and extracted files
-- `data/processed/scifact/` - validated corpus, per-split queries and qrels, and `dataset_manifest.json`
-  (source URL, SHA-256, actual counts, validation results, file checksums)
+| Command | What it does | Time (CPU) |
+|---|---|---|
+| `cortex prepare` | Download, validate and process SciFact (`--archive path/to/scifact.zip` for a manual download) | seconds |
+| `cortex benchmark --splits test train` | Phase 2 baselines: BM25, TF-IDF, dense, RRF | ~45 s first run, then seconds |
+| `cortex rerank` | Phase 3: grouped CV model selection, single test evaluation, significance tests | 1–2 min |
+| `cortex ablate --seeds 1 2 3 4 5` | Feature ablation, repeated over seeds | ~5 min per seed |
 
-If the download fails, download `scifact.zip` manually from the URL in `configs/scifact.toml` and run:
+Results go to `experiments/results/scifact/<run_id>/`; trained models to `models/scifact/<run_id>/`. Both are
+ignored by git. Configuration lives in [configs/scifact.toml](configs/scifact.toml).
 
-```powershell
-python -m cortex.data.beir_scifact --archive path\to\scifact.zip
-```
-
-## Phase 2: Retrieval baselines
-
-```powershell
-python -m cortex.evaluation.benchmark            # test split
-python -m cortex.evaluation.benchmark --splits test train
-```
-
-Fits BM25, TF-IDF, and dense retrieval (`all-MiniLM-L6-v2`, downloaded and cached on first run), fuses them with
-reciprocal rank fusion, and reports NDCG@10, P@5, R@100, and MRR@10. Results are written to
-`experiments/results/scifact/<run_id>/` (`metrics.json`, `config.json`, `per_query_results.csv`, `summary.md`).
-
-## Phase 3: Supervised reranking
-
-```powershell
-python -m cortex.evaluation.rerank_experiment
-```
-
-Builds 17 features for each query's top-100 RRF candidates, selects Logistic Regression and
-HistGradientBoosting hyperparameters by 5-fold query-grouped cross-validation on the training split (NDCG@10),
-refits the selected models, and evaluates them once on the official test split. It reports overall metrics,
-paired significance tests against RRF, a seen/unseen breakdown, and feature importance. Results go to
-`experiments/results/scifact/<run_id>/`; trained models go to `models/scifact/<run_id>/`. About 1–2 minutes on CPU.
+Defaults since 2026-12-06: the reranker uses the `query_relative` feature set, and cross-validation keeps queries
+that share a relevant document in the same fold (`ranking.feature_set`, `ranking.cv_grouping`).
 
 ## Tests
 
-```powershell
+```bash
+ruff check src tests
+mypy src
 pytest
 ```
 
-Real-data tests in `tests/evaluation/` are skipped until the dataset has been prepared.
+Real-data tests in `tests/evaluation/` are skipped until the dataset has been prepared. CI runs the same three
+checks on every push, without the dataset or PyTorch.
+
+## Security notes
+
+- Saved models are joblib (pickle) files, which can execute code when loaded. Only load models you trained.
+  `load_reranker` also refuses models built for a different feature schema.
+- Retrieved documents are treated as untrusted data. Hardening against poisoned and instruction-carrying
+  documents is planned work.
 
 ## Status
 
 | Phase | Description | Status |
 |---|---|---|
-| 0 | Project foundation | Complete |
-| 1 | SciFact ingestion and validation | Complete |
-| 2 | BM25, TF-IDF, dense retrieval, RRF | Complete |
-| 3 | Supervised reranking and evaluation | Complete |
+| 0–3 | Foundation, SciFact ingestion, retrieval baselines, supervised reranking | Complete |
+| B0 | Feature ablation and robustness checks | In progress |
+| B1 | Engineering foundation: packaging, CLI, CI, shared `core/` | Complete |
+| B2+ | General ingestion, context builder, MCP/API interfaces, RAG hardening | Planned |

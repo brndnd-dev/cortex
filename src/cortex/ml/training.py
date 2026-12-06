@@ -104,10 +104,79 @@ def rrf_run(
     return rerank_run(cands, np.zeros(cands.n_rows), query_indices)
 
 
-def query_folds(n_queries: int, n_splits: int, seed: int) -> list[tuple[np.ndarray, np.ndarray]]:
-    """Shuffled K-fold split over query indices (each query is its own group)."""
-    kf = KFold(n_splits=n_splits, shuffle=True, random_state=seed)
-    return list(kf.split(np.arange(n_queries)))
+CV_GROUPINGS = ("query", "document")
+
+
+def document_groups(query_ids: Sequence[str], qrels: Mapping[str, Mapping[str, int]]) -> np.ndarray:
+    """Group label per query: queries sharing any relevant document land in the same group.
+
+    Connected components of the query-document relevance graph (union-find). Used so that
+    cross-validation never puts a relevant document on both sides of a fold.
+    """
+    parent = list(range(len(query_ids)))
+
+    def find(i: int) -> int:
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    owner: dict[str, int] = {}
+    for qi, qid in enumerate(query_ids):
+        for doc, rel in qrels.get(qid, {}).items():
+            if rel <= 0:
+                continue
+            if doc in owner:
+                ra, rb = find(qi), find(owner[doc])
+                if ra != rb:
+                    parent[max(ra, rb)] = min(ra, rb)
+            else:
+                owner[doc] = qi
+    roots = [find(i) for i in range(len(query_ids))]
+    _, labels = np.unique(roots, return_inverse=True)
+    return labels.astype(np.int64)
+
+
+def query_folds(
+    n_queries: int, n_splits: int, seed: int, groups: np.ndarray | None = None
+) -> list[tuple[np.ndarray, np.ndarray]]:
+    """K-fold split over query indices.
+
+    ``groups=None``: shuffled KFold, each query its own group. With ``groups``, whole groups are
+    shuffled, then assigned largest-first to the currently smallest fold, so folds stay balanced
+    and no group is split.
+    """
+    if groups is None:
+        kf = KFold(n_splits=n_splits, shuffle=True, random_state=seed)
+        return list(kf.split(np.arange(n_queries)))
+    labels = np.asarray(groups)
+    if labels.shape != (n_queries,):
+        raise ValueError("groups must have one label per query")
+    unique = np.unique(labels)
+    if len(unique) < n_splits:
+        raise ValueError(f"Only {len(unique)} groups for {n_splits} folds")
+    rng = np.random.default_rng(seed)
+    shuffled = rng.permutation(unique).tolist()
+    sizes = {int(g): int((labels == g).sum()) for g in unique}
+    order = sorted(shuffled, key=lambda g: -sizes[g])  # stable: shuffled order breaks size ties
+    fold_of: dict[int, int] = {}
+    fold_sizes = [0] * n_splits
+    for g in order:
+        target = min(range(n_splits), key=lambda f: (fold_sizes[f], f))
+        fold_of[g] = target
+        fold_sizes[target] += sizes[g]
+    assignment = np.array([fold_of[int(g)] for g in labels])
+    all_idx = np.arange(n_queries)
+    return [(all_idx[assignment != f], all_idx[assignment == f]) for f in range(n_splits)]
+
+
+def group_summary(groups: np.ndarray) -> dict[str, int]:
+    _, counts = np.unique(groups, return_counts=True)
+    return {
+        "groups": int(len(counts)),
+        "largest_group": int(counts.max()),
+        "singletons": int((counts == 1).sum()),
+    }
 
 
 def cross_validate(
@@ -120,15 +189,21 @@ def cross_validate(
     negatives_per_query: int = 20,
     seed: int = 42,
     metric: str = "ndcg@10",
+    grouping: str = "query",
 ) -> list[dict[str, Any]]:
-    """Evaluate every grid point with query-grouped CV. Returns one record per grid point.
+    """Evaluate every grid point with grouped CV. Returns one record per grid point.
 
-    Each record also includes the RRF baseline on the same validation folds.
+    ``grouping="query"`` keeps each query on one side; ``grouping="document"`` also keeps
+    queries that share a relevant document together (see :func:`document_groups`). Each record
+    also includes the RRF baseline on the same validation folds.
     """
     sampled = sample_training_rows(cands, negatives_per_query, seed)
     sampled_mask = np.zeros(cands.n_rows, dtype=bool)
     sampled_mask[sampled] = True
-    folds = query_folds(len(cands.query_ids), n_splits, seed)
+    if grouping not in CV_GROUPINGS:
+        raise ValueError(f"Unknown CV grouping {grouping!r}; expected one of {CV_GROUPINGS}")
+    groups = document_groups(cands.query_ids, qrels) if grouping == "document" else None
+    folds = query_folds(len(cands.query_ids), n_splits, seed, groups)
 
     rrf_fold_scores = []
     for _, val_q in folds:
@@ -152,6 +227,7 @@ def cross_validate(
                 "model": name,
                 "params": dict(params),
                 "metric": metric,
+                "grouping": grouping,
                 "fold_scores": [round(s, 6) for s in fold_scores],
                 "mean": float(np.mean(fold_scores)),
                 "std": float(np.std(fold_scores)),

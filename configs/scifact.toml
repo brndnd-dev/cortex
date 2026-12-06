@@ -47,6 +47,8 @@ models = ["logistic_regression", "hist_gradient_boosting"]
 negative_samples_per_query = 20
 cv_folds = 5
 selection_metric = "ndcg@10"
+feature_set = "query_relative"   # full | no_doc_length | query_relative (see DEV_LOG 2026-12-06)
+cv_grouping = "document"         # query | document: keep queries sharing a relevant doc in one fold
 
 [ranking.logistic_regression]
 C = [0.1, 1.0, 10.0]

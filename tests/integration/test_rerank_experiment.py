@@ -8,7 +8,7 @@ from pathlib import Path
 
 from cortex.data.beir_scifact import prepare_scifact
 from cortex.evaluation.rerank_experiment import run_reranking
-from cortex.ml.registry import load_model
+from cortex.ml.registry import load_model, load_reranker
 
 METRICS = ["ndcg@10", "precision@5", "recall@100", "mrr@10"]
 
@@ -74,3 +74,9 @@ def test_run_reranking_end_to_end(tmp_path: Path, scifact_config, make_scifact_z
     assert cfg["selected"]["logistic_regression"] == {"C": 1.0}
     model, meta = load_model(tmp_path / "models" / "run_test", "hist_gradient_boosting")
     assert meta["features"] == cfg["features"] and hasattr(model, "predict_proba")
+    # Defaults: query-relative features, document-grouped CV, schema version recorded.
+    assert cfg["feature_set"] == "query_relative" and len(cfg["features"]) == 11
+    assert results["cv"]["logistic_regression"][0]["grouping"] == "document"
+    assert load_reranker(tmp_path / "models" / "run_test", "logistic_regression")[1]["feature_set"] == (
+        "query_relative"
+    )

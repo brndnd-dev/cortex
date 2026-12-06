@@ -168,3 +168,45 @@ A running record of decisions, AI tool usage, and issues found during developmen
 - **Next:** rerun to regenerate the summary with the subgroup tests (the metrics will be identical because the run is seeded), save the results snapshot, and commit Phase 3.
 
 - **Rerun (2026-11-30):** `20261130-005009_phase3_reranking` reproduced every test metric exactly (seeded pipeline) and added the seen/unseen significance rows. Snapshot saved to `docs/results/phase3_reranking.md`. **Phases 0–3 (academic scope) are complete.**
+
+---
+
+### 2026-12-06 — B0: Feature ablation (explaining the seen/unseen caveat)
+
+- **What:** Added `python -m cortex.evaluation.ablation`, `CandidateSet.select()`, and factored candidate building out of the Phase 3 experiment into `prepare_candidates()` (behavior unchanged: a rerun reproduced 0.7163 / 0.7314 exactly). Three feature sets, each with its own CV model selection: `full` (17), `no_doc_length` (16), `query_relative` (11: ranks, per-query normalized scores, term overlap; no raw scores or lengths). Run `20261206-051502_phase3_ablation`, 275 s; snapshot in `docs/results/phase3_ablation.md`.
+
+| NDCG@10 gain vs. RRF | All | Seen (193) | Unseen (107) |
+|---|---|---|---|
+| HGB `full` | +0.048 | +0.064 (p < 0.001) | +0.019 (p = 0.46) |
+| HGB `no_doc_length` | +0.037 | +0.051 (p < 0.001) | +0.012 (p = 0.85) |
+| HGB `query_relative` | +0.044 | +0.045 (p < 0.001) | **+0.044, CI [+0.011, +0.082], p = 0.03** |
+| LR `full` | +0.033 | +0.041 | +0.019 (n.s.) |
+| LR `query_relative` | +0.031 | +0.036 | +0.021 (n.s.) |
+
+- **Finding:** with only query-relative features, HGB's gain becomes even across subgroups. Compared with `full`, it loses 0.019 on seen queries (p = 0.009) and gains 0.025 on unseen queries (p = 0.04), with essentially the same overall score (0.728 vs 0.731, n.s.). This is the signature of partial memorization: absolute features (raw scores plus document length) let gradient boosting fit document-specific patterns that help seen documents and don't transfer.
+- **Not document length alone:** dropping only `doc_log_length` hurt HGB slightly overall and did not help unseen queries. Length is a weak identifier on its own (only 1.3% of candidate documents have a unique token length); the absolute scores carry the rest.
+- **LR barely changes** across feature sets, as expected for a linear model that can't memorize much. Its seen/unseen gap is more likely headroom or limited power.
+- **Why CV picked the memorizing model:** CV ranked `full` HGB above `query_relative` (0.734 vs 0.721) because training folds share relevant documents too, so CV rewards memorization in the same way the seen test queries do. Grouping CV folds by shared relevant documents would fix model selection.
+- **Caveats:** post-hoc analysis on an already-used test split; about a dozen comparisons, so p = 0.03–0.04 would not survive a strict multiple-comparison correction; single seed.
+- **Decisions / next:**
+  - Use `query_relative` HGB as the default reranker for the tool: real use means ranking documents the model has never seen, and it costs almost nothing overall.
+  - Robustness check: repeat with several seeds.
+  - Add document-grouped CV so model selection stops rewarding memorization.
+- **Tool(s):** Claude wrote the ablation and the refactor; tests, mypy and a placeholder-model dry run ran in Claude's sandbox; the real run was local.
+
+---
+
+### 2026-12-06 — B1: Cleanup and engineering foundation
+
+- **What:**
+  - **Packaging:** `pyproject.toml` now declares the runtime dependencies (numpy, scipy, scikit-learn, joblib), a `dense` extra (sentence-transformers) and a `dev` extra (pytest, ruff, mypy, rank-bm25), plus a `cortex` command. `requirements.txt` remains the pinned environment behind the reported results.
+  - **CLI:** `cortex prepare | benchmark | rerank | ablate` (`cortex/cli.py`) forwards to each module's `main`.
+  - **CI:** `.github/workflows/ci.yml` runs ruff, mypy and pytest on every push to `main` and on pull requests, without PyTorch or the dataset.
+  - **Shared code in `core/`:** `core/retrievers.py` (build and fit retrievers with warm-up, RRF, split scoring, top-k runs) and `core/provenance.py`. Experiments no longer import from each other or use private helpers; `BaseRetriever.tie_keys` replaces access to a private attribute.
+  - **Feature sets and schema:** `FEATURE_SETS`, `DEFAULT_FEATURE_SET = "query_relative"` and `FEATURE_SCHEMA_VERSION = 1` in `ml/features.py`. Saved models record version, feature set and features; `registry.load_reranker` refuses mismatched models.
+  - **Document-grouped CV:** `ml/training.document_groups` joins training queries that share a relevant document (union-find). `query_folds` assigns whole groups to balanced folds. Default `ranking.cv_grouping = "document"`. On SciFact train: 490 groups, largest 8 queries, folds of 161–162.
+  - **Multi-seed ablation:** `cortex ablate --seeds ...` repeats CV selection and evaluation per seed (fold assignment, negative sampling, model initialization) and reports mean ± std of the gains, plus how many seeds have a CI above zero.
+- **Behavior change:** `cortex rerank` now trains the `query_relative` model with document-grouped CV, so its numbers will differ from the committed Phase 3 snapshot (which used all 17 features and query-grouped CV). The snapshot stays as the record of the original H2 result.
+- **Verification:** 80 tests pass in Claude's sandbox (5 more skip without real data), including a run with no dataset and no sentence-transformers to mimic CI; mypy clean. A dry run of the new defaults on the real data, with a stand-in dense model, ran end to end in 41 s.
+- **Issues caught / corrections:** mypy flagged a variable reused with a different type in the new fold-assignment code; renamed. An ablation subtlety: the comparison against `full` needs `full` to run first, so `full` is now always run first regardless of the order given.
+- **Next:** run the multi-seed ablation and the new default reranker locally; then B2 (general ingestion) or the RAG-hardening retrieval-exposure experiment.

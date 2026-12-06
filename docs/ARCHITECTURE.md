@@ -1,7 +1,7 @@
 # Cortex — System Architecture
 
 **Project:** Cortex: Adaptive ML Context Engine  
-**Version:** 0.2.0  
+**Version:** 0.3.0  
 **Status:** Revised Architecture Specification  
 **Architecture Style:** Modular Monolith  
 **Primary Language:** Python 3.12  
@@ -152,8 +152,12 @@ cortex/
 │       ├── config/
 │       │   └── settings.py
 │       │
+│       ├── cli.py              # `cortex <command>` entry point
+│       │
 │       ├── core/
-│       │   └── pipeline.py
+│       │   ├── retrievers.py   # build/fit retrievers, RRF, score splits (implemented)
+│       │   ├── provenance.py   # software versions for run records (implemented)
+│       │   └── engine.py       # query-time Cortex.search() (planned, Track B)
 │       │
 │       ├── data/
 │       │   ├── ingestion.py
@@ -267,7 +271,9 @@ The ML layer must not depend on the REST API or MCP implementation.
 
 Responsible for coordinating the primary retrieval and ranking pipeline.
 
-The core pipeline should:
+Implemented (v0.3): `core/retrievers.py` builds and fits the retrievers from configuration (with a warm-up query so model loading counts as setup time), builds RRF, scores query splits, and produces top-k runs; `core/provenance.py` records software versions. Experiment scripts in `evaluation/` import these instead of each other. A command-line dispatcher (`cortex prepare | benchmark | rerank | ablate`) lives in `cli.py`.
+
+The query-time engine (planned) should:
 
 1. Accept a query.
 2. Invoke configured retrieval methods.
@@ -737,7 +743,18 @@ Hyperparameter selection uses a small grid (approximately 2–3 values per param
 | HistGradientBoosting | `max_depth` | 3, None |
 | HistGradientBoosting | `max_iter` | 100, 300 |
 
-Selection uses 5-fold grouped cross-validation by query ID. For each fold, the model is fit on sampled training rows and evaluated by reranking each validation query's full top-100 candidate list. The selection metric is mean NDCG@10. The selected configuration is refit on the full training split before test evaluation.
+Selection uses 5-fold grouped cross-validation. For each fold, the model is fit on sampled training rows and evaluated by reranking each validation query's full top-100 candidate list. The selection metric is mean NDCG@10. The selected configuration is refit on the full training split before test evaluation.
+
+Grouping (`ranking.cv_grouping`):
+
+- `query`: each query is its own group (the original Phase 3 protocol).
+- `document` (default since v0.3): queries that share any relevant document are joined into one group (connected components of the query–document relevance graph). Whole groups are assigned to folds, largest first, to the currently smallest fold. On SciFact train this gives 490 groups (largest: 8 queries) and folds of 161–162 queries. Reason: with query grouping, folds share relevant documents, so CV rewarded a model that memorized documents (see DEV_LOG, 2026-12-06).
+
+### 8.3.1 Feature sets and schema
+
+Named feature subsets live in `ml/features.py` (`FEATURE_SETS`): `full` (17), `no_doc_length` (16), and `query_relative` (11: log ranks, per-query max-normalized scores and z-scores, RRF log rank, term overlap). `query_relative` is the default (`ranking.feature_set`) because the ablation showed it generalizes to unseen documents at almost no overall cost.
+
+`FEATURE_SCHEMA_VERSION` is incremented whenever feature definitions or their order change. Saved models record the version, feature set, and feature names; `ml/registry.load_reranker` refuses a model whose version differs or whose features the current code does not produce.
 
 ### 8.4 Ranking Inference
 
@@ -926,6 +943,10 @@ Cortex will provide retrieved and ranked information. The external LLM will rema
 
 Testing will be organized into three categories.
 
+### 12.0 Continuous Integration
+
+`.github/workflows/ci.yml` runs `ruff check`, `mypy src`, and `pytest` on every push to `main` and on pull requests, with Python 3.12 and `pip install -e ".[dev]"`. PyTorch is not installed in CI: tests use a stand-in encoder, and real-data tests skip when the dataset is absent.
+
 ### 12.1 Unit Tests
 
 Validate individual components:
@@ -1009,4 +1030,4 @@ Future architecture changes should preserve these principles unless a documented
 
 ---
 
-**End of Architecture Specification — Version 0.2.0**
+**End of Architecture Specification — Version 0.3.0**

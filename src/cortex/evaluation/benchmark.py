@@ -11,104 +11,23 @@ import argparse
 import csv
 import json
 import logging
-import platform
 import sys
-import time
 from collections.abc import Sequence
 from datetime import UTC, datetime
-from importlib import metadata
 from pathlib import Path
 from typing import Any
 
-import numpy as np
-
-from cortex import __version__
 from cortex.config.settings import load_config, resolve_path
-from cortex.data.beir_scifact import MANIFEST_FILE, ScifactDataset, load_processed
+from cortex.core.provenance import package_versions
+from cortex.core.retrievers import build_retrievers, build_rrf, fit_retrievers, score_split, top_k_run
+from cortex.data.beir_scifact import MANIFEST_FILE, load_processed
 from cortex.evaluation.metrics import evaluate_run, max_cutoff
-from cortex.retrieval.base import BaseRetriever, sort_indices
-from cortex.retrieval.bm25 import BM25Retriever
-from cortex.retrieval.dense import DenseRetriever, Encoder
-from cortex.retrieval.fusion import RRFRetriever
+from cortex.retrieval.dense import Encoder
 from cortex.retrieval.preprocessing import Tokenizer
-from cortex.retrieval.tfidf import TfidfRetriever
 
 logger = logging.getLogger(__name__)
 
 METHOD_LABELS = {"bm25": "BM25", "tfidf": "TF-IDF", "dense": "Dense", "rrf": "RRF"}
-
-
-def build_retrievers(
-    config: dict[str, Any], *, encoder: Encoder | None = None, cache_dir: Path | None = None
-) -> dict[str, BaseRetriever]:
-    """Construct (unfitted) retrievers from configuration."""
-    pre = config.get("preprocessing", {})
-    fields = tuple(pre.get("document_fields", ["title", "text"]))
-    tokenizer = Tokenizer.from_config(pre)
-    ret = config.get("retrieval", {})
-    bm25_cfg, tfidf_cfg = ret.get("bm25", {}), ret.get("tfidf", {})
-    emb = config.get("embedding", {})
-    bm25 = BM25Retriever(
-        tokenizer,
-        k1=bm25_cfg.get("k1", 1.5),
-        b=bm25_cfg.get("b", 0.75),
-        epsilon=bm25_cfg.get("epsilon", 0.25),
-        fields=fields,
-    )
-    tfidf = TfidfRetriever(tokenizer, sublinear_tf=tfidf_cfg.get("sublinear_tf", False), fields=fields)
-    dense = DenseRetriever(
-        emb.get("model", "sentence-transformers/all-MiniLM-L6-v2"),
-        encoder=encoder,
-        batch_size=emb.get("batch_size", 32),
-        normalize=emb.get("normalize", True),
-        device=emb.get("device", "auto"),
-        revision=emb.get("revision", ""),
-        cache_dir=cache_dir,
-        fields=fields,
-        show_progress=True,
-    )
-    return {"bm25": bm25, "tfidf": tfidf, "dense": dense}
-
-
-def _package_versions() -> dict[str, str]:
-    versions = {"python": platform.python_version(), "cortex": __version__, "platform": platform.platform()}
-    for pkg in ("numpy", "scipy", "scikit-learn", "torch", "sentence-transformers", "transformers"):
-        try:
-            versions[pkg] = metadata.version(pkg)
-        except metadata.PackageNotFoundError:
-            versions[pkg] = "not installed"
-    return versions
-
-
-def score_split(
-    dataset: ScifactDataset,
-    split: str,
-    retrievers: dict[str, BaseRetriever],
-    rrf: RRFRetriever,
-) -> tuple[list[str], dict[str, np.ndarray], dict[str, float]]:
-    """Full-corpus score matrices for every query in ``split`` (plus RRF) and per-query latency (ms)."""
-    qids = list(dataset.queries[split])
-    texts = [dataset.queries[split][q].text for q in qids]
-    scores: dict[str, np.ndarray] = {}
-    latency: dict[str, float] = {}
-    for name, retriever in retrievers.items():
-        start = time.perf_counter()
-        scores[name] = retriever.score_many(texts)
-        latency[name] = (time.perf_counter() - start) * 1000 / max(len(qids), 1)
-    start = time.perf_counter()
-    scores["rrf"] = rrf.fuse({n: scores[n] for n in retrievers})
-    latency["rrf"] = sum(latency[n] for n in retrievers) + (time.perf_counter() - start) * 1000 / max(
-        len(qids), 1
-    )
-    return qids, scores, latency
-
-
-def top_k_run(
-    qids: Sequence[str], scores: np.ndarray, retriever: BaseRetriever, depth: int
-) -> dict[str, list[str]]:
-    order = sort_indices(scores, retriever._tie_keys)[:, :depth]
-    ids = retriever.document_ids
-    return {qid: [ids[i] for i in row] for qid, row in zip(qids, order, strict=True)}
 
 
 def run_baselines(
@@ -129,17 +48,8 @@ def run_baselines(
     depth = max(max_cutoff(metrics), top_k)
 
     retrievers = build_retrievers(config, encoder=encoder, cache_dir=processed_dir / "dense")
-    build_seconds: dict[str, float] = {}
-    for name, retriever in retrievers.items():
-        start = time.perf_counter()
-        retriever.fit(documents)
-        # Warm-up query so one-time costs (e.g. loading the dense model after an embedding
-        # cache hit) count toward setup time rather than per-query latency.
-        retriever.score_many(["warm-up query"])
-        build_seconds[name] = round(time.perf_counter() - start, 3)
-        logger.info("Fitted %s in %.1fs", name, build_seconds[name])
-    rrf = RRFRetriever(list(retrievers.values()), k=float(config.get("retrieval", {}).get("rrf_k", 60)))
-    rrf.fit(documents)  # components already fitted on the same corpus; only aligns IDs
+    build_seconds = fit_retrievers(retrievers, documents)
+    rrf = build_rrf(config, retrievers, documents)
 
     results: dict[str, Any] = {"metrics": {}, "latency_ms_per_query": {}, "per_query": {}}
     for split in splits:
@@ -169,7 +79,7 @@ def run_baselines(
         | {"document_fields": config.get("preprocessing", {}).get("document_fields", ["title", "text"])},
         "index_build_seconds": build_seconds,
         "random_seed": config.get("experiment", {}).get("random_seed"),
-        "software": _package_versions(),
+        "software": package_versions(),
         "created_at": datetime.now(UTC).replace(microsecond=0).isoformat(),
     }
     results["config"] = run_config

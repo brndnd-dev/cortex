@@ -22,11 +22,13 @@ development log in [docs/DEV_LOG.md](docs/DEV_LOG.md).
 | RRF + Logistic Regression | 0.716 |
 | RRF + HistGradientBoosting | 0.731 |
 
-The gradient-boosting gain over RRF is significant (+0.048, 95% CI [+0.028, +0.069]). A feature ablation showed
-the full feature set partly memorizes documents; with query-relative features only, the gain is about the same
-for queries whose documents were or were not seen in training (+0.045 / +0.044). Details:
+The gradient-boosting gain over RRF is significant (+0.048, 95% CI [+0.028, +0.069]). Follow-up ablations showed
+part of that gain came from memorizing documents, enabled by cross-validation folds that shared relevant documents.
+With document-grouped CV and query-relative features (the current defaults), the gain is even across queries whose
+documents were and were not seen in training: +0.043 / +0.039 averaged over 5 seeds. Details:
 [Phase 2](docs/results/phase2_baselines.md) · [Phase 3](docs/results/phase3_reranking.md) ·
-[ablation](docs/results/phase3_ablation.md).
+[ablation](docs/results/phase3_ablation.md) · [multi-seed ablation](docs/results/phase3_ablation_multiseed.md) ·
+[current default](docs/results/phase3_reranking_query_relative.md).
 
 ## Setup (Python 3.12, bash)
 
@@ -87,6 +89,6 @@ checks on every push, without the dataset or PyTorch.
 | Phase | Description | Status |
 |---|---|---|
 | 0–3 | Foundation, SciFact ingestion, retrieval baselines, supervised reranking | Complete |
-| B0 | Feature ablation and robustness checks | In progress |
+| B0 | Feature ablation and robustness checks | Complete |
 | B1 | Engineering foundation: packaging, CLI, CI, shared `core/` | Complete |
 | B2+ | General ingestion, context builder, MCP/API interfaces, RAG hardening | Planned |

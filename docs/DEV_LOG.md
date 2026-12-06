@@ -210,3 +210,25 @@ A running record of decisions, AI tool usage, and issues found during developmen
 - **Verification:** 80 tests pass in Claude's sandbox (5 more skip without real data), including a run with no dataset and no sentence-transformers to mimic CI; mypy clean. A dry run of the new defaults on the real data, with a stand-in dense model, ran end to end in 41 s.
 - **Issues caught / corrections:** mypy flagged a variable reused with a different type in the new fold-assignment code; renamed. An ablation subtlety: the comparison against `full` needs `full` to run first, so `full` is now always run first regardless of the order given.
 - **Next:** run the multi-seed ablation and the new default reranker locally; then B2 (general ingestion) or the RAG-hardening retrieval-exposure experiment.
+
+---
+
+### 2026-12-06 — B0: Multi-seed ablation and new default reranker
+
+- **Runs:** `20261206-062845_phase3_ablation` (5 seeds × {`full`, `query_relative`} × {LR, HGB}, document-grouped CV, 788 s) and `20261206-061438_phase3_reranking` (new defaults). Snapshots: `docs/results/phase3_ablation_multiseed.md`, `docs/results/phase3_reranking_query_relative.md`. CI and local checks green; committed in `b7abd22`.
+
+| NDCG@10 gain vs. RRF (mean ± std over 5 seeds) | All | Seen (193) | Unseen (107) | Seeds with unseen CI > 0 |
+|---|---|---|---|---|
+| HGB `full` | +0.042 ± 0.002 | +0.047 ± 0.003 | +0.034 ± 0.003 | 1 / 5 |
+| HGB `query_relative` | +0.041 ± 0.003 | +0.043 ± 0.002 | +0.039 ± 0.004 | 4 / 5 |
+| LR `full` | +0.033 ± 0.001 | +0.040 ± 0.002 | +0.022 ± 0.002 | 0 / 5 |
+| LR `query_relative` | +0.033 ± 0.001 | +0.037 ± 0.001 | +0.026 ± 0.002 | 1 / 5 |
+
+- **The mechanism, now clearer:** under the original query-grouped CV, the full-feature HGB selected *unlimited* tree depth and reached seen +0.064 / unseen +0.019. Under document-grouped CV, every seed and both feature sets selected `max_depth = 3`, and the full model's seen/unseen gap shrank from 0.045 to 0.013. So memorization came mostly from **leaky model selection rewarding deep trees**, made possible by absolute features. Fixing CV removes most of it; restricting features removes most of the rest.
+- **Best configuration:** HGB + `query_relative` + document-grouped CV gives an even gain (+0.043 seen, +0.039 unseen), with the unseen gain significant in 4 of 5 seeds. The seed-42 default run reproduced the single-seed result (0.7279; unseen +0.044, p = 0.03).
+- **Stability:** standard deviations across seeds are ≤ 0.004, so seed choice doesn't change any conclusion. Head-to-head, `query_relative` vs. `full` at seed 1 is not significantly different on any subgroup: the gain in robustness costs nothing measurable.
+- **Side notes:**
+  - Document-grouped folds are more uneven in difficulty (CV fold std about 0.047 vs about 0.015 before), so CV estimates are noisier.
+  - CV now ranks LR slightly above HGB, while the test favors HGB.
+  - LR's unseen gain is consistently positive (+0.022 to +0.026) but rarely significant at n = 107.
+- **Revised conclusion for the write-up:** a learned reranker beats RRF by about +0.04 NDCG@10. Its apparent dependence on seen documents was an artifact of cross-validation that let folds share relevant documents. With document-grouped CV and query-relative features, the gain holds for unseen documents.

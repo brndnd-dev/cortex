@@ -88,6 +88,7 @@ class FakeEncoder:
     def __init__(self, dim: int = 64) -> None:
         self.dim = dim
         self.calls = 0
+        self.encoded = 0
 
     def encode(self, sentences: list[str], **kwargs: Any) -> Any:
         import zlib
@@ -95,6 +96,7 @@ class FakeEncoder:
         import numpy as np
 
         self.calls += 1
+        self.encoded += len(sentences)
         out = np.zeros((len(sentences), self.dim), dtype=np.float32)
         for i, s in enumerate(sentences):
             for word in s.lower().split():
@@ -105,3 +107,52 @@ class FakeEncoder:
 @pytest.fixture
 def fake_encoder() -> FakeEncoder:
     return FakeEncoder()
+
+
+NOTES = {
+    "ml/ranking.md": """---
+title: Learning to rank
+---
+# Learning to rank
+
+Intro paragraph about ranking documents for a query.
+
+## Reciprocal rank fusion
+
+RRF combines the ranks of several retrievers. Each document scores the sum of one over k plus its rank.
+
+## Gradient boosting
+
+HistGradientBoosting builds shallow trees; deep trees can memorize documents.
+""",
+    "ml/metrics.md": "# Metrics\n\nNDCG rewards relevant documents near the top of the ranking.\n",
+    "cooking/bread.txt": "Sourdough bread needs flour, water, salt and a starter. Bake at high heat.\n",
+    ".hidden/secret.md": "# Hidden\n\nThis folder should be skipped.\n",
+}
+
+
+@pytest.fixture
+def notes_dir(tmp_path: Path) -> Path:
+    root = tmp_path / "notes"
+    for rel, text in NOTES.items():
+        path = root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+    return root
+
+
+@pytest.fixture
+def engine_config(tmp_path: Path) -> dict[str, Any]:
+    return {
+        "paths": {"models_dir": str(tmp_path / "models")},
+        "engine": {
+            "db_path": str(tmp_path / "cortex.db"),
+            "retrievers": ["bm25", "tfidf", "dense"],
+            "reranker": "none",
+            "max_words": 40,
+            "overlap_words": 5,
+        },
+        "context": {"token_budget": 400, "candidates": 10},
+        "embedding": {"model": "fake/encoder"},
+        "_meta": {"project_root": str(tmp_path)},
+    }

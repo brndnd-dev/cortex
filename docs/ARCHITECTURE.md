@@ -1,7 +1,7 @@
 # Cortex — System Architecture
 
 **Project:** Cortex: Adaptive ML Context Engine  
-**Version:** 0.3.0  
+**Version:** 0.4.0  
 **Status:** Revised Architecture Specification  
 **Architecture Style:** Modular Monolith  
 **Primary Language:** Python 3.12  
@@ -1013,7 +1013,29 @@ These components constitute the initial academic implementation.
 
 ---
 
-## 14. Architectural Constraints and Future Considerations
+## 14. Query-Time Engine (v0.4, thin slice)
+
+The engine makes Cortex usable on the user's own documents. Modules:
+
+| Module | Responsibility |
+|---|---|
+| `store/chunking.py` | Frontmatter parsing; Markdown split on headings (code fences respected), then packed to ~220 words with ~30-word overlap |
+| `store/db.py` | SQLite (stdlib `sqlite3`): `documents`, `chunks`, `embeddings`; foreign keys cascade chunk deletion |
+| `store/ingest.py` | Folder sync into a scope: add new, re-chunk changed (SHA-256 of content), skip unchanged, remove deleted |
+| `core/engine.py` | `Cortex`: builds the in-memory index from the store, scoped `search()`, optional reranker, `build_context()` |
+| `context/builder.py` | MMR selection, token budget, `<source>` rendering with provenance, untrusted-content header and tag neutralization |
+| `interfaces/commands.py` | `cortex ingest / search / context / docs` |
+| `interfaces/mcp_server.py` | MCP stdio server (JSON-RPC 2.0, stdlib only): `search_context`, `build_context`, `list_scopes` |
+
+Design decisions:
+
+- **IDs.** `document_id = "<scope>:<relative path>"`; `chunk_id = "<document_id>#<ordinal>"`. Stable across re-ingestion.
+- **Index lifecycle.** BM25 and TF-IDF are refit from the store when the engine first searches (well under a second for thousands of chunks). Dense embeddings are cached in SQLite, keyed by the SHA-256 of the exact model input and the model identifier; only new or changed chunks are embedded, and unused embeddings are pruned.
+- **Scope enforcement.** Out-of-scope chunks get a score of minus infinity in every retriever before ranking and fusion, so in-scope ranks equal ranks computed on the in-scope subset alone. The MCP server takes an allowlist at startup; a tool call can only narrow it. Known limitation: BM25/TF-IDF IDF statistics are computed over all scopes.
+- **Reranker.** `engine.reranker = "latest"` loads the newest model in `models_dir` that passes `load_reranker`'s schema check, and falls back to RRF otherwise. It needs all three retrievers. It was trained on SciFact; transfer to personal notes is unmeasured (roadmap B5).
+- **No new dependencies.** SQLite and the MCP server use only the standard library; the official MCP SDK can replace the hand-written server later if its features are needed.
+
+## 15. Architectural Constraints and Future Considerations
 
 - The initial implementation targets Python 3.12.
 - Phase 1 uses file-based dataset storage; SQLite is introduced with general-purpose document ingestion.
@@ -1030,4 +1052,4 @@ Future architecture changes should preserve these principles unless a documented
 
 ---
 
-**End of Architecture Specification — Version 0.3.0**
+**End of Architecture Specification — Version 0.4.0**

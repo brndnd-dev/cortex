@@ -1,0 +1,123 @@
+# Cortex user manual
+
+Quick reference for using Cortex. Updated whenever commands or settings change (last update: 2026-12-09).
+For design details see [ARCHITECTURE.md](ARCHITECTURE.md); for history see [DEV_LOG.md](DEV_LOG.md).
+
+## 1. Install (bash)
+
+```bash
+python -m venv .venv
+source .venv/Scripts/activate          # Linux/macOS: source .venv/bin/activate
+pip install torch --index-url https://download.pytorch.org/whl/cu134   # NVIDIA GPU; skip for CPU-only
+pip install -e ".[dense,dev]"
+```
+
+The embedding model (`all-MiniLM-L6-v2`, ~90 MB) downloads on first use and is cached. After that Cortex runs fully
+offline; set `HF_HUB_OFFLINE=1` to forbid any network access.
+
+## 2. Quick start
+
+```bash
+cortex ingest ~/notes --scope notes                  # add or sync a folder
+cortex search "how does rank fusion work" --scope notes
+cortex context "how does rank fusion work" --scope notes   # cited package to paste into any LLM
+```
+
+## 3. Commands
+
+| Command | What it does | Useful options |
+|---|---|---|
+| `cortex ingest <folder> --scope <name>` | Add a folder of `.md`/`.txt` files; re-running syncs it (adds, updates, removes) | `--no-sync` keep deleted files, `-v` progress |
+| `cortex search "<query>"` | Ranked passages with file and section | `--scope` (repeatable), `-k 10`, `--no-rerank`, `--json` |
+| `cortex context "<query>"` | Cited, deduplicated package within a token budget | `--scope`, `--budget 3000`, `--json` |
+| `cortex docs list` | Scopes and document counts | `--scope <name>` lists that scope's documents |
+| `cortex docs remove` | Delete documents or a whole scope | `<document_id> ...` or `--scope <name>` |
+| `cortex mcp` | Serve Cortex to an LLM client (MCP over stdio) | `--config <abs path>`, `--scope` allowlist |
+| `cortex prepare`, `cortex benchmark`, `cortex rerank`, `cortex ablate` | SciFact research experiments (section 9) | `--help` on each |
+
+Every command accepts `--config <path>` (default `configs/cortex.toml`) and `--help`.
+
+## 4. How it works
+
+1. **Ingest.** Each file is split into *chunks*: Markdown by heading, then about 220 words per chunk with a 30-word
+   overlap. Chunk text, file path and heading are stored in SQLite (`data/local/cortex.db`).
+2. **Embed (once per chunk).** The embedding model turns each chunk into a 384-number vector. This runs on the GPU in
+   batches, the first time a chunk is seen; vectors are saved in the database. Unchanged chunks are never re-embedded.
+3. **Search.** On the first search, Cortex loads all chunk texts and vectors into RAM and builds the keyword indexes
+   (BM25, TF-IDF). For each query it embeds the query (one quick GPU pass), scores **every** chunk in scope with all
+   three methods on the CPU, fuses the rankings (RRF), and reranks the top 100 with the trained model.
+4. **Context.** Only the top passages, typically 3–8 chunks fitting the token budget, are sent to the LLM. The model
+   never sees the rest of your documents.
+
+The GPU holds the embedding model (well under 1 GB), not your documents. Scoring every chunk is fast up to roughly
+100,000 chunks; larger collections (for example all of Wikipedia) need an on-disk index, which is on the roadmap.
+
+## 5. Scopes and safety
+
+- A **scope** is a named collection (`notes`, `cs4320`, `papers`). Searches can be limited to scopes; filtering happens
+  inside retrieval, so other scopes cannot leak into results.
+- `cortex mcp --scope notes` lets a connected model search **only** `notes`; it cannot widen that list.
+- Context packages label retrieved text as untrusted and neutralize attempts to break out of a source block.
+  Retrieved documents can still contain misleading text: treat answers as drafts and check citations.
+- Saved models are pickle files: only load models you trained.
+
+## 6. Connect a local LLM
+
+**LM Studio (0.3.17 or later)** supports MCP servers. In the right sidebar open **Program → Install → Edit mcp.json**
+and add a `cortex` entry (absolute paths, forward slashes):
+
+```json
+{
+  "mcpServers": {
+    "cortex": {
+      "command": "C:/path/to/cortex/.venv/Scripts/cortex.exe",
+      "args": ["mcp", "--config", "C:/path/to/cortex/configs/cortex.toml", "--scope", "notes"]
+    }
+  }
+}
+```
+
+Then load a model that supports tool calling (for example a Qwen instruct model) and ask questions about your notes.
+Tips:
+
+- Prefer `build_context` for questions; it returns a compact, cited package that fits small context windows.
+- Keep `token_budget` modest (1,000–2,000) with 8–9B models; large tool results crowd out the conversation.
+- If the tools don't appear, run the same `command` and `args` in a terminal: it should start silently and wait for
+  input (press Ctrl+C to stop). Errors print to the terminal.
+
+**Ollama** serves models but is not itself an MCP client. Use an MCP-capable client or bridge in front of it, or use
+`cortex context` and paste the package into your chat. A direct Ollama/LM Studio integration in Cortex is planned.
+
+## 7. Configuration (`configs/cortex.toml`)
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `engine.db_path` | `data/local/cortex.db` | SQLite store (git-ignored) |
+| `engine.retrievers` | bm25, tfidf, dense | Drop `dense` for keyword-only search (no GPU or model needed) |
+| `engine.reranker` | `latest` | Newest compatible model in `models/scifact/`; `none` = RRF only |
+| `engine.max_words`, `overlap_words` | 220, 30 | Chunk size when ingesting (re-ingest to apply) |
+| `context.token_budget` | 1500 | Default budget for context packages (~4 characters per token) |
+| `context.mmr_lambda` | 0.7 | 1.0 = pure relevance; lower = more diverse sources |
+| `embedding.model`, `device` | MiniLM-L6-v2, `auto` | Changing the model re-embeds everything on next search |
+
+## 8. Troubleshooting
+
+| Symptom | Fix |
+|---|---|
+| `No results.` | Check `cortex docs list`; scope names are case-sensitive |
+| First search is slow | Loading the embedding model and building indexes; later searches take milliseconds |
+| `No compatible reranker found` | Run `cortex rerank` once, or set `engine.reranker = "none"` |
+| GPU not used | `python -c "import torch; print(torch.cuda.is_available())"` should print `True` |
+| Changed chunk settings have no effect | Re-ingest: `cortex docs remove --scope <name>` then `cortex ingest ...` |
+| Start over completely | Delete `data/local/cortex.db` |
+
+## 9. Research experiments (SciFact)
+
+```bash
+cortex prepare                           # download and validate the dataset
+cortex benchmark --splits test train     # BM25, TF-IDF, dense, RRF baselines
+cortex rerank                            # train rerankers (also produces the model used by search)
+cortex ablate --seeds 1 2 3 4 5          # feature ablation across seeds
+```
+
+Results go to `experiments/results/scifact/`; committed summaries are in [results/](results/).

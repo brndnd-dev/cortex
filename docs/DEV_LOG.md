@@ -232,3 +232,28 @@ A running record of decisions, AI tool usage, and issues found during developmen
   - CV now ranks LR slightly above HGB, while the test favors HGB.
   - LR's unseen gain is consistently positive (+0.022 to +0.026) but rarely significant at n = 107.
 - **Revised conclusion for the write-up:** a learned reranker beats RRF by about +0.04 NDCG@10. Its apparent dependence on seen documents was an artifact of cross-validation that let folds share relevant documents. With document-grouped CV and query-relative features, the gain holds for unseen documents.
+
+---
+
+### 2026-12-06 — B2–B4: Cortex is usable (thin slice)
+
+- **What:** Cortex now searches the user's own documents.
+  - **Store and ingestion:** `store/` — SQLite store (stdlib), Markdown/TXT ingestion with heading-aware chunking, and folder sync (add, update, unchanged, remove).
+  - **Engine:** `core/engine.py` — `Cortex.search()` with scope enforcement inside retrieval, a per-chunk embedding cache, and the latest compatible trained reranker with RRF fallback.
+  - **Context builder:** `context/builder.py` — MMR, token budget, cited `<source>` blocks, untrusted-content header, tag neutralization.
+  - **Interfaces:** CLI `cortex ingest | search | context | docs | mcp`; a stdlib MCP stdio server with a scope allowlist.
+  - **Config:** `configs/cortex.toml`. ARCHITECTURE section 14.
+- **Verification:**
+  - 98 tests pass in Claude's sandbox (18 new), mypy clean.
+  - End-to-end smoke test on the `cortexNotes` folder: 8 files → 64 chunks, search in milliseconds after the index is built.
+  - The `cortex mcp` subprocess answered `initialize` and `tools/call` over real stdio.
+- **Decisions:**
+  - Stdlib `sqlite3` instead of SQLAlchemy, and a hand-written MCP server instead of the SDK. No new dependencies, and the protocol is small enough to understand fully.
+  - Reranker on by default ("latest"), but it was trained on SciFact; its value on personal notes is unmeasured.
+- **Issues caught / corrections:**
+  - A test caught that ingestion pruned *all* cached embeddings: chunks were hashed on heading + text, while embeddings were keyed on the exact model input (which also includes the document title), so no key ever matched. Fixed by having the engine prune using the keys it actually uses.
+  - The smoke test showed headings repeating the document title ("03 — Results › 03 — Results › …"); the leading title heading is now stripped.
+  - mypy flagged a tuple-unpacking call with an unknown row length.
+- **Next:** use it on real notes with the real embedding model, connect an MCP client, then measure retrieval quality on your own questions (B5) and start RAG hardening (note 07).
+
+- **Docs (2026-12-09):** added `docs/USER_MANUAL.md` (install, quick start, commands, how it works, scopes, LM Studio MCP setup, config, troubleshooting) and slimmed the README to an overview, quick start and results. `tests/unit/test_docs.py` fails if a CLI command is missing from the manual, so the manual must be updated whenever commands change.

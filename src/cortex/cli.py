@@ -9,10 +9,17 @@ import importlib
 import sys
 
 COMMANDS = {
-    "prepare": ("cortex.data.beir_scifact", "Download, validate and process BEIR SciFact"),
-    "benchmark": ("cortex.evaluation.benchmark", "Phase 2: BM25, TF-IDF, dense and RRF baselines"),
-    "rerank": ("cortex.evaluation.rerank_experiment", "Phase 3: train and evaluate rerankers"),
-    "ablate": ("cortex.evaluation.ablation", "Feature ablation, optionally over several seeds"),
+    # Using Cortex on your own documents
+    "ingest": ("cortex.interfaces.commands:ingest_main", "Add or sync a folder of Markdown/TXT into a scope"),
+    "search": ("cortex.interfaces.commands:search_main", "Search ingested documents"),
+    "context": ("cortex.interfaces.commands:context_main", "Build a cited context package for an LLM"),
+    "docs": ("cortex.interfaces.commands:docs_main", "List or remove stored documents and scopes"),
+    "mcp": ("cortex.interfaces.mcp_server:main", "Run as an MCP server (stdio) for LLM clients"),
+    # Research experiments (SciFact)
+    "prepare": ("cortex.data.beir_scifact:main", "Download, validate and process BEIR SciFact"),
+    "benchmark": ("cortex.evaluation.benchmark:main", "Phase 2: BM25, TF-IDF, dense and RRF baselines"),
+    "rerank": ("cortex.evaluation.rerank_experiment:main", "Phase 3: train and evaluate rerankers"),
+    "ablate": ("cortex.evaluation.ablation:main", "Feature ablation, optionally over several seeds"),
 }
 
 
@@ -32,8 +39,9 @@ def main(argv: list[str] | None = None) -> int:
     if command not in COMMANDS:
         print(f"cortex: unknown command {command!r}\n\n{usage()}", file=sys.stderr)
         return 2
-    module = importlib.import_module(COMMANDS[command][0])
-    return int(module.main(rest))
+    module_name, _, func_name = COMMANDS[command][0].partition(":")
+    func = getattr(importlib.import_module(module_name), func_name or "main")
+    return int(func(rest))
 
 
 if __name__ == "__main__":

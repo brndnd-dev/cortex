@@ -17,7 +17,7 @@ from typing import Any, Protocol
 import numpy as np
 
 from cortex.data.schemas import Document
-from cortex.retrieval.base import BaseRetriever
+from cortex.retrieval.base import BaseRetriever, tie_break_keys
 from cortex.retrieval.preprocessing import document_text
 
 logger = logging.getLogger(__name__)
@@ -180,6 +180,25 @@ class DenseRetriever(BaseRetriever):
                 "corpus_fingerprint": self.fingerprint,
             }
             paths[1].write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8", newline="\n")
+
+    def encode_documents(self, texts: list[str]) -> np.ndarray:
+        """Embed document texts (normalized if configured), e.g. to fill an external embedding cache."""
+        if not texts:
+            return np.empty((0, 0), dtype=np.float32)
+        return self._encode(texts, progress=self.show_progress)
+
+    def set_embeddings(self, documents: Sequence[Document], embeddings: np.ndarray) -> DenseRetriever:
+        """Use precomputed document embeddings (aligned to ``documents``) instead of encoding them."""
+        if len(documents) != len(embeddings):
+            raise ValueError("documents and embeddings must have the same length")
+        if not documents:
+            raise ValueError("Cannot fit a retriever on an empty corpus")
+        self.document_ids = [d.document_id for d in documents]
+        self._tie_keys = tie_break_keys(self.document_ids)
+        self.embeddings = np.asarray(embeddings, dtype=np.float32)
+        self.cache_hit = True
+        self.model_revision = getattr(self, "model_revision", "unknown")
+        return self
 
     def score_many(self, queries: Sequence[str]) -> np.ndarray:
         self._check_fitted()

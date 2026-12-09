@@ -1,0 +1,44 @@
+# Cortex engine configuration (searching your own documents).
+# Relative paths resolve against the project root. Read with tomllib.
+
+[paths]
+models_dir = "models/scifact"      # where trained rerankers are saved by `cortex rerank`
+
+[engine]
+db_path = "data/local/cortex.db"   # SQLite store (git-ignored)
+retrievers = ["bm25", "tfidf", "dense"]
+candidates = 100                   # RRF candidates passed to the reranker
+reranker = "latest"                # "latest" compatible model in models_dir, a path, or "none" for RRF only
+reranker_model = "hist_gradient_boosting"
+max_words = 220                    # chunk size (words) when ingesting
+overlap_words = 30
+
+[context]
+token_budget = 1500                # estimated tokens (~4 characters each)
+candidates = 20                    # search results considered for the package
+mmr_lambda = 0.7                   # 1.0 = relevance only; lower = more diversity
+
+[preprocessing]
+document_fields = ["title", "text"]
+lowercase = true
+token_pattern = "\\b\\w+\\b"
+remove_stopwords = true
+stemming = false
+
+[embedding]
+model = "sentence-transformers/all-MiniLM-L6-v2"
+normalize = true
+batch_size = 64
+device = "auto"
+revision = ""
+
+[retrieval]
+rrf_k = 60
+
+[retrieval.bm25]
+k1 = 1.5
+b = 0.75
+epsilon = 0.25
+
+[retrieval.tfidf]
+sublinear_tf = false

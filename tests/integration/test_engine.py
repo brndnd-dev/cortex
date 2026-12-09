@@ -168,3 +168,46 @@ reranker = "none"
     assert json.loads(capsys.readouterr().out)["citations"]
     assert main(["docs", "remove", "--scope", "notes", "--config", str(cfg)]) == 0
     assert "removed 3" in capsys.readouterr().out
+
+
+def test_mcp_audit_log_and_no_result_guidance(engine_config, fake_encoder, notes_dir, tmp_path) -> None:
+    cortex = make_engine(engine_config, fake_encoder, notes_dir)
+    log = tmp_path / "logs" / "calls.jsonl"
+    server = CortexMCPServer(lambda: cortex, allowed_scopes=["notes"], audit_log=log)
+    calls = [
+        {"name": "search_context", "arguments": {"query": "reciprocal rank fusion", "k": 2}},
+        {"name": "search_context", "arguments": {"query": "fusion", "scopes": ["private"]}},
+    ]
+    for i, params in enumerate(calls):
+        server.handle({"jsonrpc": "2.0", "id": i, "method": "tools/call", "params": params})
+    records = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
+    assert len(records) == 2
+    assert records[0]["tool"] == "search_context" and records[0]["scopes"] == ["notes"]
+    assert len(records[0]["sources"]) == 2 and records[0]["sources"][0].startswith("notes:")
+    assert records[1]["is_error"] is True and records[1]["sources"] == []
+
+    empty = CortexMCPServer(lambda: cortex, allowed_scopes=["nothing-here"])
+    reply = empty.handle({"jsonrpc": "2.0", "id": 9, "method": "tools/call",
+                          "params": {"name": "build_context", "arguments": {"query": "fusion"}}})
+    text = reply["result"]["content"][0]["text"]
+    assert "No passages found in nothing-here" in text and "do not invent sources" in text
+
+
+def test_mcp_check_reports_missing_scope(tmp_path: Path, notes_dir: Path, capsys) -> None:
+    from cortex.cli import main
+
+    cfg = tmp_path / "cortex.toml"
+    cfg.write_text(
+        f"""
+[engine]
+db_path = "{(tmp_path / 'check.db').as_posix()}"
+retrievers = ["bm25", "tfidf"]
+reranker = "none"
+""",
+        encoding="utf-8",
+    )
+    assert main(["ingest", str(notes_dir), "--scope", "cortex-notes", "--config", str(cfg)]) == 0
+    capsys.readouterr()
+    assert main(["mcp", "--check", "--config", str(cfg), "--scope", "cortex-notes"]) == 0
+    assert main(["mcp", "--check", "--config", str(cfg), "--scope", "notes"]) == 1
+    assert "WARNING: allowed scope(s) ['notes'] have no documents" in capsys.readouterr().out

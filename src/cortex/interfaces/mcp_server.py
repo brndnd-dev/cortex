@@ -21,9 +21,12 @@ import json
 import logging
 import sys
 from collections.abc import Callable, Sequence
+from datetime import UTC, datetime
+from pathlib import Path
 from typing import IO, Any
 
 from cortex import __version__
+from cortex.config.settings import resolve_path
 from cortex.core.engine import Cortex
 
 logger = logging.getLogger(__name__)
@@ -33,6 +36,10 @@ PARSE_ERROR, INVALID_REQUEST, METHOD_NOT_FOUND, INVALID_PARAMS, INTERNAL_ERROR =
     -32700, -32600, -32601, -32602, -32603,
 )
 
+QUERY_DESCRIPTION = (
+    "The user's question or topic in natural language. Put only the question here: "
+    "do not add scope names or instructions (use 'scopes' to choose collections)."
+)
 SCOPES_SCHEMA = {
     "type": "array",
     "items": {"type": "string"},
@@ -46,7 +53,7 @@ TOOLS: list[dict[str, Any]] = [
         "inputSchema": {
             "type": "object",
             "properties": {
-                "query": {"type": "string", "description": "What to look for, in natural language."},
+                "query": {"type": "string", "description": QUERY_DESCRIPTION},
                 "scopes": SCOPES_SCHEMA,
                 "k": {"type": "integer", "minimum": 1, "maximum": 50, "default": 5},
             },
@@ -60,7 +67,7 @@ TOOLS: list[dict[str, Any]] = [
         "inputSchema": {
             "type": "object",
             "properties": {
-                "query": {"type": "string"},
+                "query": {"type": "string", "description": QUERY_DESCRIPTION},
                 "scopes": SCOPES_SCHEMA,
                 "token_budget": {"type": "integer", "minimum": 200, "maximum": 20000, "default": 1500},
             },
@@ -81,11 +88,29 @@ class ToolError(Exception):
 
 class CortexMCPServer:
     def __init__(
-        self, engine_factory: Callable[[], Cortex], allowed_scopes: Sequence[str] | None = None
+        self,
+        engine_factory: Callable[[], Cortex],
+        allowed_scopes: Sequence[str] | None = None,
+        audit_log: Path | None = None,
     ) -> None:
         self._factory = engine_factory
         self._engine: Cortex | None = None
         self.allowed = list(allowed_scopes) if allowed_scopes else None
+        self.audit_log = audit_log
+        self.last_sources: list[str] = []
+        self.last_scopes: list[str] | None = None
+
+    def audit(self, record: dict[str, Any]) -> None:
+        """Append one tool call to the audit log (JSON Lines), so answers can be checked against retrieval."""
+        if self.audit_log is None:
+            return
+        record = {"time": datetime.now(UTC).replace(microsecond=0).isoformat(), **record}
+        try:
+            self.audit_log.parent.mkdir(parents=True, exist_ok=True)
+            with self.audit_log.open("a", encoding="utf-8") as fh:
+                fh.write(json.dumps(record, ensure_ascii=False) + "\n")
+        except OSError as exc:
+            logger.warning("Could not write audit log %s: %s", self.audit_log, exc)
 
     @property
     def engine(self) -> Cortex:
@@ -110,6 +135,9 @@ class CortexMCPServer:
 
     # -- tools -------------------------------------------------------------------
     def call_tool(self, name: str, args: dict[str, Any]) -> str:
+        """Run a tool and return its text. Sources used are recorded in ``self.last_sources``."""
+        self.last_sources = []
+        self.last_scopes = None
         if name == "list_scopes":
             counts = self.engine.scopes()
             visible = {s: c for s, c in counts.items() if not self.allowed or s in self.allowed}
@@ -122,14 +150,24 @@ class CortexMCPServer:
         if not isinstance(query, str) or not query.strip():
             raise ToolError("'query' must be a non-empty string")
         scopes = self.resolve_scopes(args.get("scopes"))
+        self.last_scopes = scopes
+        where_searched = ", ".join(scopes) if scopes else "all scopes"
+        nothing_found = (
+            f"No passages found in {where_searched} for this query. Tell the user that nothing relevant was "
+            "found in their documents. Do not answer from memory and do not invent sources or file names."
+        )
         if name == "search_context":
             k = args.get("k", 5)
             if not isinstance(k, int) or not 1 <= k <= 50:
                 raise ToolError("'k' must be an integer between 1 and 50")
             results = self.engine.search(query, scopes=scopes, k=k)
             if not results:
-                return "No matching passages."
-            lines = []
+                return nothing_found
+            self.last_sources = [r.chunk_id for r in results]
+            lines = [
+                f"{len(results)} passages from {where_searched}. Answer only from these passages and "
+                "cite their paths exactly; do not invent sources."
+            ]
             for r in results:
                 where = f"{r.title} › {r.heading}" if r.heading else r.title
                 lines.append(f"[{r.rank}] {where}\nscope: {r.scope} | path: {r.source_path}\n{r.text}")
@@ -137,7 +175,11 @@ class CortexMCPServer:
         budget = args.get("token_budget", None)
         if budget is not None and (not isinstance(budget, int) or not 200 <= budget <= 20000):
             raise ToolError("'token_budget' must be an integer between 200 and 20000")
-        return str(self.engine.build_context(query, scopes=scopes, token_budget=budget).text)
+        package = self.engine.build_context(query, scopes=scopes, token_budget=budget)
+        if not package.items:
+            return nothing_found
+        self.last_sources = [item.result.chunk_id for item in package.items]
+        return str(package.text)
 
     # -- JSON-RPC ----------------------------------------------------------------
     def handle(self, message: Any) -> dict[str, Any] | None:
@@ -170,6 +212,17 @@ class CortexMCPServer:
                     text, is_error = self.call_tool(name, args), False
                 except ToolError as exc:
                     text, is_error = str(exc), True
+                self.audit(
+                    {
+                        "tool": name,
+                        "arguments": args,
+                        "scopes": self.last_scopes,
+                        "is_error": is_error,
+                        "sources": [] if is_error else self.last_sources,
+                        "result_chars": len(text),
+                        "result_preview": text[:300],
+                    }
+                )
                 result = {"content": [{"type": "text", "text": text}], "isError": is_error}
             elif method.startswith("notifications/"):
                 return None
@@ -211,9 +264,30 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--scope", action="append", dest="scopes", help="Allowed scope (repeatable; default: all scopes)"
     )
+    parser.add_argument(
+        "--log-file", default=None, help="Audit log of tool calls (default engine.mcp_log; 'none' to disable)"
+    )
+    parser.add_argument("--check", action="store_true", help="Check the configuration and scopes, then exit")
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, stream=sys.stderr, format="cortex-mcp %(levelname)s %(message)s")
-    server = CortexMCPServer(lambda: Cortex.from_config(args.config), args.scopes)
+    engine = Cortex.from_config(args.config)
+    stored = engine.scopes()
+    missing = [s for s in (args.scopes or []) if s not in stored]
+    default_log = engine.config.get("engine", {}).get("mcp_log", "data/local/mcp_calls.jsonl")
+    log_setting = str(args.log_file or default_log)
+    disabled = log_setting.lower() in ("", "none", "off")
+    audit_log = None if disabled else resolve_path(engine.config, log_setting)
+    if args.check:
+        print(f"database: {engine.store.path}")
+        print(f"stored scopes: {stored or 'none'}")
+        print(f"allowed scopes: {args.scopes or 'all'}")
+        print(f"audit log: {audit_log or 'disabled'}")
+        if missing:
+            print(f"WARNING: allowed scope(s) {missing} have no documents; searches there will find nothing.")
+        return 1 if missing or not stored else 0
+    if missing:
+        logger.warning("Allowed scope(s) %s have no documents (stored: %s)", missing, sorted(stored))
+    server = CortexMCPServer(lambda: engine, args.scopes, audit_log=audit_log)
     # UTF-8 and bare "\n" line endings, also on Windows (text mode would otherwise write "\r\n").
     sys.stdout.reconfigure(encoding="utf-8", newline="\n")  # type: ignore[union-attr]
     sys.stdin.reconfigure(encoding="utf-8")  # type: ignore[union-attr]

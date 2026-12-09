@@ -193,3 +193,24 @@ def test_resolve_model_revision_from_snapshot_path() -> None:
 
     assert resolve_model_revision("x/not-cached-model", [Module()]) == sha
     assert resolve_model_revision("x/not-cached-model") == "unknown"
+
+
+def test_offline_mode(tmp_path, monkeypatch) -> None:
+    import os
+
+    from cortex.retrieval.dense import apply_offline_mode, is_model_cached
+
+    monkeypatch.setenv("HF_HOME", str(tmp_path))
+    monkeypatch.delenv("HF_HUB_CACHE", raising=False)
+    monkeypatch.delenv("HF_HUB_OFFLINE", raising=False)
+    monkeypatch.delenv("TRANSFORMERS_OFFLINE", raising=False)
+    assert not is_model_cached("org/model")
+    assert apply_offline_mode("org/model", "auto") is False  # not cached yet: allow the first download
+    assert "HF_HUB_OFFLINE" not in os.environ
+    (tmp_path / "hub" / "models--org--model" / "snapshots" / "abc").mkdir(parents=True)
+    assert is_model_cached("org/model")
+    assert apply_offline_mode("org/model", "auto") is True
+    assert os.environ["HF_HUB_OFFLINE"] == "1"
+    monkeypatch.delenv("HF_HUB_OFFLINE")
+    assert apply_offline_mode("org/model", False) is False and "HF_HUB_OFFLINE" not in os.environ
+    assert apply_offline_mode("other/model", True) is True

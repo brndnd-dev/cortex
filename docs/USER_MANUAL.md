@@ -12,8 +12,9 @@ pip install torch --index-url https://download.pytorch.org/whl/cu134   # NVIDIA 
 pip install -e ".[dense,dev]"
 ```
 
-The embedding model (`all-MiniLM-L6-v2`, ~90 MB) downloads on first use and is cached. After that Cortex runs fully
-offline; set `HF_HUB_OFFLINE=1` to forbid any network access.
+The embedding model (`all-MiniLM-L6-v2`, ~90 MB) downloads from Hugging Face on first use and is cached. After that,
+Cortex loads it from the cache with network access disabled (`embedding.offline = "auto"`), so nothing contacts the
+internet. Your documents and queries are never sent anywhere: embedding runs on your machine.
 
 ## 2. Quick start
 
@@ -32,7 +33,7 @@ cortex context "how does rank fusion work" --scope notes   # cited package to pa
 | `cortex context "<query>"` | Cited, deduplicated package within a token budget | `--scope`, `--budget 3000`, `--json` |
 | `cortex docs list` | Scopes and document counts | `--scope <name>` lists that scope's documents |
 | `cortex docs remove` | Delete documents or a whole scope | `<document_id> ...` or `--scope <name>` |
-| `cortex mcp` | Serve Cortex to an LLM client (MCP over stdio) | `--config <abs path>`, `--scope` allowlist |
+| `cortex mcp` | Serve Cortex to an LLM client (MCP over stdio) | `--config <abs path>`, `--scope` allowlist, `--check` |
 | `cortex prepare`, `cortex benchmark`, `cortex rerank`, `cortex ablate` | SciFact research experiments (section 9) | `--help` on each |
 
 Every command accepts `--config <path>` (default `configs/cortex.toml`) and `--help`.
@@ -64,7 +65,7 @@ The GPU holds the embedding model (well under 1 GB), not your documents. Scoring
 ## 6. Connect a local LLM
 
 **LM Studio (0.3.17 or later)** supports MCP servers. In the right sidebar open **Program → Install → Edit mcp.json**
-and add a `cortex` entry (absolute paths, forward slashes):
+and add a `cortex` entry (absolute paths; forward slashes work):
 
 ```json
 {
@@ -77,13 +78,39 @@ and add a `cortex` entry (absolute paths, forward slashes):
 }
 ```
 
+`command` must point at `cortex.exe` itself, not the `Scripts` folder. The MCP server runs on the machine where the
+LM Studio *app* runs and uses that machine's documents and database.
+
+The `--scope` value must match a scope you ingested **exactly** (check with `cortex docs list`). Verify the setup
+before starting LM Studio:
+
+```bash
+cortex mcp --check --config C:/path/to/cortex/configs/cortex.toml --scope notes
+```
+
 Then load a model that supports tool calling (for example a Qwen instruct model) and ask questions about your notes.
+How it connects: LM Studio starts `cortex mcp` as a child process and exchanges messages with it over stdin/stdout;
+it shows Cortex's tools to the model and runs the calls the model makes. Cortex never contacts the model server.
 Tips:
 
 - Prefer `build_context` for questions; it returns a compact, cited package that fits small context windows.
 - Keep `token_budget` modest (1,000–2,000) with 8–9B models; large tool results crowd out the conversation.
 - If the tools don't appear, run the same `command` and `args` in a terminal: it should start silently and wait for
   input (press Ctrl+C to stop). Errors print to the terminal.
+
+- Suggested system prompt: *"When asked about my notes, call build_context first. Answer only from the returned
+  sources and cite them as [S1], [S2]. If no sources are returned, say so. Never invent file names."*
+
+### Check that answers come from your documents
+
+Small local models sometimes claim to have searched, or invent sources. To verify an answer:
+
+1. **Look for the tool call in the chat.** No tool call shown means nothing was retrieved.
+2. **Read the audit log.** Every MCP tool call is appended to `data/local/mcp_calls.jsonl`: the query, scopes,
+   the chunk IDs returned, and a preview of the result. `tail -n 3 data/local/mcp_calls.jsonl`
+3. **Compare with the terminal.** `cortex search "<same query>" --scope <name>` shows exactly what the model could see.
+4. **Check citations.** Real sources are files in your ingested folder, with paths shown in the results. Cortex only
+   ingests `.md` and `.txt`, so a cited PDF or page number is invented.
 
 **Ollama** serves models but is not itself an MCP client. Use an MCP-capable client or bridge in front of it, or use
 `cortex context` and paste the package into your chat. A direct Ollama/LM Studio integration in Cortex is planned.
@@ -96,20 +123,26 @@ Tips:
 | `engine.retrievers` | bm25, tfidf, dense | Drop `dense` for keyword-only search (no GPU or model needed) |
 | `engine.reranker` | `latest` | Newest compatible model in `models/scifact/`; `none` = RRF only |
 | `engine.max_words`, `overlap_words` | 220, 30 | Chunk size when ingesting (re-ingest to apply) |
+| `engine.mcp_log` | `data/local/mcp_calls.jsonl` | Audit log of MCP tool calls; `none` disables |
 | `context.token_budget` | 1500 | Default budget for context packages (~4 characters per token) |
 | `context.mmr_lambda` | 0.7 | 1.0 = pure relevance; lower = more diverse sources |
 | `embedding.model`, `device` | MiniLM-L6-v2, `auto` | Changing the model re-embeds everything on next search |
+| `embedding.offline` | `auto` | `auto`: no network once the model is cached; `true`: never; `false`: allow update checks |
 
 ## 8. Troubleshooting
 
 | Symptom | Fix |
 |---|---|
 | `No results.` | Check `cortex docs list`; scope names are case-sensitive |
+| LM Studio log: `'...\\Scripts' is not recognized as an internal or external command` | `command` points at the folder: end it with `/cortex.exe` |
+| Model answers but cites files you don't have | It skipped the tool or the tool found nothing: see "Check that answers come from your documents"; run `cortex mcp --check` |
 | First search is slow | Loading the embedding model and building indexes; later searches take milliseconds |
 | `No compatible reranker found` | Run `cortex rerank` once, or set `engine.reranker = "none"` |
 | GPU not used | `python -c "import torch; print(torch.cuda.is_available())"` should print `True` |
 | Changed chunk settings have no effect | Re-ingest: `cortex docs remove --scope <name>` then `cortex ingest ...` |
 | Start over completely | Delete `data/local/cortex.db` |
+| `sending unauthenticated requests to the HF Hub` | Update checks for a cached model; set `embedding.offline = "auto"` or `true`. Only the model name and library version are sent, never your data |
+| Error loading the model in offline mode | The model isn't fully cached: run once with `embedding.offline = false` |
 
 ## 9. Research experiments (SciFact)
 

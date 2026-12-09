@@ -12,6 +12,7 @@ reranker = "latest"                # "latest" compatible model in models_dir, a 
 reranker_model = "hist_gradient_boosting"
 max_words = 220                    # chunk size (words) when ingesting
 overlap_words = 30
+mcp_log = "data/local/mcp_calls.jsonl"   # audit log of MCP tool calls; "none" to disable
 
 [context]
 token_budget = 1500                # estimated tokens (~4 characters each)
@@ -31,6 +32,7 @@ normalize = true
 batch_size = 64
 device = "auto"
 revision = ""
+offline = "auto"          # "auto": no network once the model is cached; true: never; false: allow
 
 [retrieval]
 rrf_k = 60

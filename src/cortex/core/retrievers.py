@@ -47,6 +47,7 @@ def build_retrievers(
         normalize=emb.get("normalize", True),
         device=emb.get("device", "auto"),
         revision=emb.get("revision", ""),
+        offline=emb.get("offline", "auto"),
         cache_dir=cache_dir,
         fields=fields,
         show_progress=True,

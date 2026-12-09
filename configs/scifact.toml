@@ -29,6 +29,7 @@ normalize = true
 batch_size = 32
 device = "auto"          # "auto", "cpu", or "cuda"
 revision = ""            # optional Hugging Face commit to pin; empty = latest
+offline = "auto"          # "auto": no network once the model is cached; true: never; false: allow
 
 [retrieval]
 top_k = 100

@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import os
 import re
 from collections.abc import Sequence
 from pathlib import Path
@@ -44,8 +45,44 @@ def corpus_fingerprint(document_ids: Sequence[str], texts: Sequence[str]) -> str
     return digest.hexdigest()
 
 
-def load_sentence_transformer(model_name: str, device: str = "auto", revision: str = "") -> Any:
+def hf_hub_cache() -> Path:
+    """The Hugging Face hub cache directory (honours HF_HUB_CACHE and HF_HOME)."""
+    if os.environ.get("HF_HUB_CACHE"):
+        return Path(os.environ["HF_HUB_CACHE"])
+    home = os.environ.get("HF_HOME") or str(Path.home() / ".cache" / "huggingface")
+    return Path(home) / "hub"
+
+
+def is_model_cached(model_name: str) -> bool:
+    """True if the model has at least one downloaded snapshot in the local hub cache."""
+    snapshots = hf_hub_cache() / f"models--{model_name.replace('/', '--')}" / "snapshots"
+    return snapshots.is_dir() and any(snapshots.iterdir())
+
+
+def apply_offline_mode(model_name: str, setting: str | bool = "auto") -> bool:
+    """Decide whether to forbid Hugging Face network access, and set the env vars if so.
+
+    ``"auto"``: offline once the model is cached locally (the first run may download it).
+    ``True``/``"true"``: always offline. ``False``/``"false"``: allow network access.
+    Must run before ``huggingface_hub`` is imported, since it reads these variables at import.
+    Variables the user already set are left alone. Returns True if offline mode applies.
+    """
+    value = str(setting).strip().lower()
+    if value in ("false", "0", "no", "off"):
+        return False
+    offline = value in ("true", "1", "yes", "on") or is_model_cached(model_name)
+    if offline:
+        os.environ.setdefault("HF_HUB_OFFLINE", "1")
+        os.environ.setdefault("TRANSFORMERS_OFFLINE", "1")
+    return offline
+
+
+def load_sentence_transformer(
+    model_name: str, device: str = "auto", revision: str = "", offline: str | bool = "auto"
+) -> Any:
     """Load a SentenceTransformer (imported lazily so the rest of Cortex works without it)."""
+    if apply_offline_mode(model_name, offline):
+        logger.info("Hugging Face offline mode: loading %s from the local cache only", model_name)
     from sentence_transformers import SentenceTransformer
 
     kwargs: dict[str, Any] = {}
@@ -98,6 +135,7 @@ class DenseRetriever(BaseRetriever):
         normalize: bool = True,
         device: str = "auto",
         revision: str = "",
+        offline: str | bool = "auto",
         cache_dir: str | Path | None = None,
         fields: Sequence[str] = ("title", "text"),
         show_progress: bool = False,
@@ -109,6 +147,7 @@ class DenseRetriever(BaseRetriever):
         self.normalize = normalize
         self.device = device
         self.revision = revision
+        self.offline = offline
         self.cache_dir = Path(cache_dir) if cache_dir is not None else None
         self.fields = tuple(fields)
         self.show_progress = show_progress
@@ -119,7 +158,9 @@ class DenseRetriever(BaseRetriever):
     @property
     def encoder(self) -> Encoder:
         if self._encoder is None:
-            self._encoder = load_sentence_transformer(self.model_name, self.device, self.revision)
+            self._encoder = load_sentence_transformer(
+                self.model_name, self.device, self.revision, self.offline
+            )
         return self._encoder
 
     def _encode(self, texts: list[str], *, progress: bool = False) -> np.ndarray:

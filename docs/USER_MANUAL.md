@@ -1,6 +1,6 @@
 # Cortex user manual
 
-Quick reference for using Cortex. Updated whenever commands or settings change (last update: 2026-12-09).
+Quick reference for using Cortex. Updated whenever commands or settings change (last update: 2026-12-10).
 For design details see [ARCHITECTURE.md](ARCHITECTURE.md); for history see [DEV_LOG.md](DEV_LOG.md).
 
 ## 1. Install (bash)
@@ -28,7 +28,7 @@ cortex context "how does rank fusion work" --scope notes   # cited package to pa
 
 | Command | What it does | Useful options |
 |---|---|---|
-| `cortex ingest <folder> --scope <name>` | Add a folder of `.md`/`.txt` files; re-running syncs it (adds, updates, removes) | `--no-sync` keep deleted files, `-v` progress |
+| `cortex ingest <folder> --scope <name>` | Add a folder of `.md`, `.txt` and `.pdf` files; re-running syncs it (adds, updates, removes) | `--no-sync` keep deleted files, `-v` progress |
 | `cortex search "<query>"` | Ranked passages with file and section | `--scope` (repeatable), `-k 10`, `--no-rerank`, `--json` |
 | `cortex context "<query>"` | Cited, deduplicated package within a token budget | `--scope`, `--budget 3000`, `--json` |
 | `cortex docs list` | Scopes and document counts | `--scope <name>` lists that scope's documents |
@@ -40,8 +40,10 @@ Every command accepts `--config <path>` (default `configs/cortex.toml`) and `--h
 
 ## 4. How it works
 
-1. **Ingest.** Each file is split into *chunks*: Markdown by heading, then about 220 words per chunk with a 30-word
-   overlap. Chunk text, file path and heading are stored in SQLite (`data/local/cortex.db`).
+1. **Ingest.** Each file is split into *chunks*: Markdown by heading; PDFs by page (short pages such as slides are
+   packed together, long pages split); then about 220 words per chunk with a 30-word overlap. Chunk text, file path
+   and heading (or page range, e.g. `pp. 4–6`) are stored in SQLite (`data/local/cortex.db`). PDFs are read from
+   their text layer; scanned PDFs without one are skipped and listed (OCR is not supported yet).
 2. **Embed (once per chunk).** The embedding model turns each chunk into a 384-number vector. This runs on the GPU in
    batches, the first time a chunk is seen; vectors are saved in the database. Unchanged chunks are never re-embedded.
 3. **Search.** On the first search, Cortex loads all chunk texts and vectors into RAM and builds the keyword indexes
@@ -109,8 +111,8 @@ Small local models sometimes claim to have searched, or invent sources. To verif
 2. **Read the audit log.** Every MCP tool call is appended to `data/local/mcp_calls.jsonl`: the query, scopes,
    the chunk IDs returned, and a preview of the result. `tail -n 3 data/local/mcp_calls.jsonl`
 3. **Compare with the terminal.** `cortex search "<same query>" --scope <name>` shows exactly what the model could see.
-4. **Check citations.** Real sources are files in your ingested folder, with paths shown in the results. Cortex only
-   ingests `.md` and `.txt`, so a cited PDF or page number is invented.
+4. **Check citations.** Real sources are files in your ingested folder, with paths shown in the results (PDF
+   results carry page ranges). A cited file that `cortex docs list --scope <name>` doesn't show is invented.
 
 **Ollama** serves models but is not itself an MCP client. Use an MCP-capable client or bridge in front of it, or use
 `cortex context` and paste the package into your chat. A direct Ollama/LM Studio integration in Cortex is planned.
@@ -140,6 +142,8 @@ Small local models sometimes claim to have searched, or invent sources. To verif
 | `No compatible reranker found` | Run `cortex rerank` once, or set `engine.reranker = "none"` |
 | GPU not used | `python -c "import torch; print(torch.cuda.is_available())"` should print `True` |
 | Changed chunk settings have no effect | Re-ingest: `cortex docs remove --scope <name>` then `cortex ingest ...` |
+| `skipped file.pdf: no text layer (scanned PDF?)` | The PDF is an image scan; export it with text, or wait for OCR support |
+| `skipped file.pdf: encrypted PDF` | Remove the password (save an unprotected copy) and re-ingest |
 | Start over completely | Delete `data/local/cortex.db` |
 | `sending unauthenticated requests to the HF Hub` | Update checks for a cached model; set `embedding.offline = "auto"` or `true`. Only the model name and library version are sent, never your data |
 | Error loading the model in offline mode | The model isn't fully cached: run once with `embedding.offline = false` |

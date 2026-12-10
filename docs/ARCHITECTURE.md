@@ -1019,7 +1019,8 @@ The engine makes Cortex usable on the user's own documents. Modules:
 
 | Module | Responsibility |
 |---|---|
-| `store/chunking.py` | Frontmatter parsing; Markdown split on headings (code fences respected), then packed to ~220 words with ~30-word overlap |
+| `store/chunking.py` | Frontmatter parsing; Markdown split on headings (code fences respected), then packed to ~220 words with ~30-word overlap; `chunk_pages` packs PDF pages with page-range headings |
+| `store/pdf.py` | PDF text-layer extraction with pypdf (per page; cleans surrogates/control characters); generic embedded titles fall back to the file name; extraction method recorded in document metadata |
 | `store/db.py` | SQLite (stdlib `sqlite3`): `documents`, `chunks`, `embeddings`; foreign keys cascade chunk deletion |
 | `store/ingest.py` | Folder sync into a scope: add new, re-chunk changed (SHA-256 of content), skip unchanged, remove deleted |
 | `core/engine.py` | `Cortex`: builds the in-memory index from the store, scoped `search()`, optional reranker, `build_context()` |

@@ -1,8 +1,11 @@
 # Cortex — Project Specification
 
 **Project:** Cortex: Adaptive ML Context Engine  
-**Version:** 0.3.0  
-**Status:** Revised Specification (Phase 1 defined)  
+**Version:** 0.3.1  
+**Status:** Academic prototype specification (Track A) — **complete** (Phases 0–3, December 2026). Kept as the
+record of the course project's scope and methodology. Long-term direction now lives in the owner's *Cortex Project
+Charter* (local notes, to be added to `docs/` after review); current implementation is described in
+`ARCHITECTURE.md`, usage in `USER_MANUAL.md`.  
 **Project Type:** Applied Machine Learning / Information Retrieval / NLP / AI Infrastructure  
 **Primary Language:** Python 3.12  
 **Deployment Target:** Local-first, initially Windows 10/11  

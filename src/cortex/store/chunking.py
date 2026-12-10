@@ -113,3 +113,36 @@ def chunk_markdown(text: str, max_words: int = 220, overlap_words: int = 30) -> 
 
 def chunk_text(text: str, max_words: int = 220, overlap_words: int = 30) -> list[Chunk]:
     return [Chunk(i, "", piece) for i, piece in enumerate(pack(_paragraphs(text), max_words, overlap_words))]
+
+
+def _page_label(first: int, last: int) -> str:
+    return f"p. {first}" if first == last else f"pp. {first}–{last}"
+
+
+def chunk_pages(pages: list[str], max_words: int = 220, overlap_words: int = 30) -> list[Chunk]:
+    """Chunk page-based text (PDFs). Short pages, such as slides, are packed together; long pages are
+    split. Each chunk's heading records its page range ("p. 4" or "pp. 4–6") for citation.
+    """
+    units: list[tuple[int, str]] = []  # (1-based page number, text piece)
+    for number, text in enumerate(pages, start=1):
+        if not text.strip():
+            continue
+        long_page = len(text.split()) > max_words
+        pieces = pack(_paragraphs(text), max_words, overlap_words) if long_page else [text]
+        units.extend((number, piece) for piece in pieces)
+
+    chunks: list[Chunk] = []
+    current: list[tuple[int, str]] = []
+    count = 0
+    for number, piece in units:
+        n = len(piece.split())
+        if current and count + n > max_words:
+            chunks.append(Chunk(len(chunks), _page_label(current[0][0], current[-1][0]),
+                                "\n\n".join(p for _, p in current)))
+            current, count = [], 0
+        current.append((number, piece))
+        count += n
+    if current:
+        chunks.append(Chunk(len(chunks), _page_label(current[0][0], current[-1][0]),
+                            "\n\n".join(p for _, p in current)))
+    return chunks

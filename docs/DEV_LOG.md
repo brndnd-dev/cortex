@@ -266,3 +266,46 @@ A running record of decisions, AI tool usage, and issues found during developmen
 - **Lesson:** a retrieval tool needs an audit trail. Without one you can't tell whether the model used the tool, got nothing back, or ignored what it got.
 - **LM Studio on Windows (2026-12-09):** the MCP server failed to start with `'G:\\...\\.venv\\Scripts' is not recognized`. I first blamed the forward slashes and rewrote the manual's example with backslashes. The real cause was simpler: `command` pointed at the `Scripts` folder without `cortex.exe`. Forward slashes work, and the manual was reverted. Lesson for AI-assisted debugging: check the simplest explanation (is the path complete?) before a plausible-sounding theory. Also: the earlier test had used LM Studio on a remote server, where a stdio MCP server on this PC can't be reached. stdio servers run on the machine hosting the chat app.
 - **Offline by default (2026-12-09):** loading the cached embedding model printed `You are sending unauthenticated requests to the HF Hub`: sentence-transformers asks huggingface.co for file metadata on every load. Only the model name, file names and library version are sent, not documents or queries, but it contradicted "nothing leaves your machine". New `embedding.offline = "auto"`: once the model has a snapshot in the local Hugging Face cache, Cortex sets `HF_HUB_OFFLINE=1` / `TRANSFORMERS_OFFLINE=1` before importing the library (never overriding variables the user set). Check-up: with the clean query, the multi-seed passage Qwen missed ranks #2, so that miss came from Qwen adding "cortex-notes" to the query, now discouraged by the tool schema.
+
+---
+
+## 2026-12-10 — PDF ingestion, housekeeping, charter alignment, handoff
+
+### Objective
+Add PDF ingestion (course slides and exported submissions are PDFs), do housekeeping, compare the project with the owner's new *Cortex Project Charter*, and prepare a handoff for the next agent (the project moves to its own chat, separate from the course).
+
+### Implementing agent
+Claude (Cowork session), at the owner's request.
+
+### Changes
+- `store/pdf.py` (new): pypdf text-layer extraction per page; cleans lone surrogates and control characters; falls back to the file name when the embedded title is generic or a path; records `page_count`, `pages_without_text` and `extraction` (method and pypdf version) in document metadata.
+- `store/chunking.py`: `chunk_pages` packs short pages (slides) together, splits long pages, and labels chunks with page ranges (`p. 4`, `pp. 4–6`) for citations.
+- `store/ingest.py`: `.pdf` support. PDFs are hashed by raw bytes and parsed only when changed. Unreadable, encrypted and scanned (no text layer) PDFs are skipped with a reason shown by `cortex ingest`; a previously indexed version of a now-unusable file is removed.
+- `pypdf>=4.0` added as a core dependency; version bumped to 0.2.0.
+- Docs: user manual (PDF behavior, troubleshooting rows), README features/status, ARCHITECTURE module table. `PROJECT_SPEC.md` marked "academic prototype specification — complete", pointing to the charter for direction.
+- Notes (untracked): `cortexNotes/08_charter_alignment.md`, `cortexNotes/HANDOFF.md`.
+
+### Tests and actual results
+- 109 passed, 1 skipped (rank-bm25 equivalence; that test runs where rank-bm25 is installed), in Claude's sandbox (Python 3.13). mypy clean.
+- 6 new PDF tests use hand-built PDFs (no extra test dependency): extraction, generic-title fallback, unreadable file, page packing and labels, ingestion skip reasons, and text cleaning.
+- Smoke test on three real PDFs (TeX Gyre font documentation, 99 pages): 299 chunks, searchable, with page citations.
+- Ruff and the Windows real-data run are still to be done by the owner.
+
+### Independent review
+None yet. Suggested for the next agent: review `store/pdf.py` and `chunk_pages` on real course slide decks (layout-heavy slides can extract poorly).
+
+### Resolution
+Pending owner verification on real course PDFs.
+
+### Decisions
+- pypdf (pure Python, BSD) over PyMuPDF (AGPL license, binary wheels) for text extraction; no OCR for now.
+- Page ranges replace headings for PDF provenance; slides are packed so tiny pages don't become tiny chunks.
+
+### Deviations / open questions
+- The real-PDF smoke test found a crash: pypdf returned lone surrogate characters, which broke UTF-8 hashing. Fixed in `clean_text`, with a regression test.
+- Charter §5.1 claims testing on "additional benchmark datasets"; no repo record supports this (see `08_charter_alignment.md`).
+- Proposals awaiting owner approval: add the charter to `docs/`; adopt `ROADMAP.md`, `SECURITY_MODEL.md` and `DATA_AND_MEMORY_MODEL.md`; keep current package names and use the charter's names for new subsystems; next-step order.
+
+### Git
+- Branch: `main`
+- Commit: to be made by the owner (see handoff)

@@ -34,6 +34,8 @@ def ingest_main(argv: list[str] | None = None) -> int:
     cortex = _open(args)
     report = cortex.ingest(args.folder, args.scope, sync=not args.no_sync)
     print(report.summary())
+    for rel, reason in report.skip_reasons.items():
+        print(f"  skipped {rel}: {reason}")
     if not args.no_index:
         chunks = cortex.build_index()  # embeds and caches new chunks now, not on the first search
         scopes = cortex.scopes()

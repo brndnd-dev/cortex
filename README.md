@@ -23,7 +23,8 @@ cortex mcp --scope notes                 # serve to LM Studio or another MCP cli
 
 ## Features
 
-- Markdown/TXT ingestion with heading-aware chunking and incremental sync (SQLite, per-chunk embedding cache)
+- Markdown, TXT and PDF ingestion (heading- and page-aware chunking, page citations) with incremental sync
+  (SQLite, per-chunk embedding cache)
 - Hybrid retrieval: BM25 + TF-IDF + dense embeddings, fused with reciprocal rank fusion
 - Learned reranker (gradient boosting on query-relative features) with RRF fallback
 - Scopes enforced inside retrieval; MCP server with a scope allowlist
@@ -59,6 +60,6 @@ CI runs the same checks on every push. Real-data tests skip until `cortex prepar
 |---|---|
 | Research prototype (SciFact retrieval + reranking, ablations) | Complete |
 | Engine: ingestion, scoped search, context builder, CLI, MCP server | Usable (thin slice) |
-| Next | Evaluation on personal documents, PDF/CSV loaders, direct LM Studio/Ollama integration, RAG hardening, large-corpus index |
+| Next | Evaluation on personal documents, direct LM Studio/Ollama integration, RAG hardening, large-corpus index (see the project charter) |
 
 MIT licensed.
